@@ -915,3 +915,22 @@ async def test_write_auth_failure_is_an_error_and_starts_reauth(hass, mock_ym, l
     assert any(
         f["context"]["source"] == "reauth" for f in hass.config_entries.flow.async_progress()
     )
+
+
+async def test_responses_leave_out_photo_links(hass, mock_ym, load_entry):
+    # A photo's link and storage name contain the account's user id; neither is needed by a caller.
+    await load_entry(allow_writes=True)
+    photo = {
+        "id": 7,
+        "hostedUrl": "https://example.invalid/user-guid-1/a.jpg",
+        "reference": "user-guid-1/a.jpg",
+    }
+    saved = {**SAVED, "attachments": [photo]}
+    www = hass.config.path("www")
+    hass.config.allowlist_external_dirs.add(www)
+    path = await hass.async_add_executor_job(_write_photo, www)
+    mock_ym.post(url("/v1/journal/entry/image"), payload=saved)
+    mock_ym.post(url("/v2/journal/entry"), payload=saved)
+    expected = {**SAVED, "attachments": [{"id": 7}]}
+    assert await _call(hass, "add_photo", {"file": path}) == expected
+    assert await _call(hass, "log_activity", {"activities": ["mow"]}) == expected
