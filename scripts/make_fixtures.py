@@ -9,6 +9,7 @@ Free-text fields (body/notes/description) are not scrubbed: eyeball them when re
 
 import json
 import pathlib
+import re
 import sys
 
 # raw probe file -> fixture name
@@ -62,7 +63,13 @@ FAKE = {
     "field_id": 0,
     "sample_set_id": 0,
     "sample_set_system_id": 0,
+    "buyAllPurchaseDate": "2026-10-06T12:00:00",
 }
+# The account's own records (lawn, address, soil test, bundle, item, journal entry) have long ids. Each gets
+# the same short fake in every file. Shopify ids and the short catalog ids are public and stay.
+ID_KEY = re.compile(r"^(?!shopify).*(Id|Ids|_id)$|^id$")
+FIRST_REAL_ID = 10_000
+FIRST_FAKE_ID = 1001
 STR_KEYS_NULL_OK = {"street2"}
 MIN_LEN = 3  # real values shorter than this are not worth a substring check
 
@@ -70,11 +77,20 @@ MIN_LEN = 3  # real values shorter than this are not worth a substring check
 class Scrubber:
     def __init__(self):
         self.real: set[str] = set()
+        self.ids: dict[int, int] = {}
 
     def note(self, value) -> None:
         text = str(value).strip()
         if len(text) >= MIN_LEN:
             self.real.add(text)
+
+    def fake_id(self, value):
+        if isinstance(value, list):
+            return [self.fake_id(v) for v in value]
+        if not isinstance(value, int) or value < FIRST_REAL_ID:
+            return value
+        self.note(value)
+        return self.ids.setdefault(value, FIRST_FAKE_ID + len(self.ids))
 
     def scrub(self, obj):
         if isinstance(obj, dict):
@@ -98,6 +114,8 @@ class Scrubber:
                         )
                     else:
                         out[key] = None
+                elif ID_KEY.search(key):
+                    out[key] = self.fake_id(value)
                 else:
                     out[key] = self.scrub(value)
             return out

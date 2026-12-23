@@ -50,11 +50,11 @@ def test_parse_bundle_details_rates():
 
 def test_merge_window_adds_details():
     windows, _, _ = parse_calendar(fixture("calendar_2026"))
-    base = windows[12848538]
+    base = windows[1002]
     assert base.has_details is False
     merged = merge_window(base, parse_window(fixture("bundle_current")))
     assert merged.has_details is True
-    assert {i.id: i.rate for i in merged.items}[30869937] == 3.0
+    assert {i.id: i.rate for i in merged.items}[1008] == 3.0
     assert merged.id == base.id
 
 
@@ -168,7 +168,7 @@ def test_parse_soil_test_without_report():
 
 def test_merge_window_keeps_calendar_status_over_details():
     windows, _, _ = parse_calendar(fixture("calendar_2026"))
-    base = windows[12848538]
+    base = windows[1002]
     details = parse_window(fixture("bundle_current"))
     stale = replace(
         details,

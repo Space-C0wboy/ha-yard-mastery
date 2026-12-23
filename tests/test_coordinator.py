@@ -17,8 +17,8 @@ FAST = (
     "/v4/home/soil-temp",
     "/v4/home/bundle",
     "startDate=2026-01-01",
-    "/v1/dlux/bundle/12848538/details",
-    "/v1/dlux/bundle/12848539/details",
+    "/v1/dlux/bundle/1002/details",
+    "/v1/dlux/bundle/1007/details",
     "/v1/user/status",
     "/v2/yard",
 )
@@ -53,8 +53,8 @@ async def test_coordinator_fast_tier_requests(hass, mock_ym, load_entry, freezer
     assert coordinator.data.request_count == len(calls)
     assert coordinator.data.version_valid is True
     assert coordinator.data.activities["Mow"] == 1
-    assert coordinator.data.current_window.id == 12848538
-    assert coordinator.data.next_window.id == 12848539
+    assert coordinator.data.current_window.id == 1002
+    assert coordinator.data.next_window.id == 1007
     assert [s.name for s in coordinator.data.segments]
 
     mock_ym.requests.clear()
@@ -79,7 +79,7 @@ async def test_import_history_walks_back_until_two_empty_years(mock_ym, load_ent
     # Every window's details were fetched once by the import; current/next again by the fast tier.
     assert entry.runtime_data.data.snapshot.windows
     for window in entry.runtime_data.data.snapshot.windows.values():
-        expected = 2 if window.id in (12848538, 12848539) else 1
+        expected = 2 if window.id in (1002, 1007) else 1
         assert _count(calls, f"/v1/dlux/bundle/{window.id}/details") == expected
     assert await entry.runtime_data.import_history() == 1
 
@@ -87,12 +87,12 @@ async def test_import_history_walks_back_until_two_empty_years(mock_ym, load_ent
 async def test_windows_from_several_years_are_merged_by_id(load_entry):
     second_year = copy.deepcopy(fixture("calendar_2026"))
     days = [d for y in second_year["years"] for d in y["days"]]
-    shared = next(d["bundle"] for d in days if (d.get("bundle") or {}).get("id") == 12848539)
+    shared = next(d["bundle"] for d in days if (d.get("bundle") or {}).get("id") == 1007)
     second_year["years"] = [{"year": 2027, "days": [{"date": "2027-01-02", "bundle": shared}]}]
     entry = await load_entry(calendars={2027: second_year})
     windows = entry.runtime_data.data.snapshot.windows
     assert len(windows) == 8
-    assert 12848539 in windows
+    assert 1007 in windows
 
 
 async def test_schema_drift_does_not_fail_a_poll(load_entry):
@@ -195,11 +195,11 @@ def _item_changes(entry) -> list[dict]:
 async def test_change_made_while_offline_is_logged_after_restart(load_entry):
     entry = await load_entry(
         seed={"calendar:2026": fixture("calendar_2026")},
-        calendars={2026: _calendar_with_status(12211687, 29353197, "COMPLETED")},
+        calendars={2026: _calendar_with_status(1015, 1012, "COMPLETED")},
     )
     changes = _item_changes(entry)
     assert [(c["key"], c["old"], c["new"]) for c in changes] == [
-        ("item:29353197", "CREATED", "COMPLETED")
+        ("item:1012", "CREATED", "COMPLETED")
     ]
 
 
@@ -208,18 +208,16 @@ async def test_fresh_calendar_status_beats_stale_cached_details(load_entry):
         d["bundle"]
         for y in fixture("calendar_2026")["years"]
         for d in y["days"]
-        if (d.get("bundle") or {}).get("id") == 12211687
+        if (d.get("bundle") or {}).get("id") == 1015
     )
     stale = copy.deepcopy(stale)
     for item in stale["bundleItems"]:
         item["product"]["applicationRate"] = 3.0
     entry = await load_entry(
-        seed={"calendar:2026": fixture("calendar_2026"), "bundle:12211687": stale},
-        calendars={2026: _calendar_with_status(12211687, 29353197, "COMPLETED")},
+        seed={"calendar:2026": fixture("calendar_2026"), "bundle:1015": stale},
+        calendars={2026: _calendar_with_status(1015, 1012, "COMPLETED")},
     )
-    item = next(
-        i for i in entry.runtime_data.data.snapshot.windows[12211687].items if i.id == 29353197
-    )
+    item = next(i for i in entry.runtime_data.data.snapshot.windows[1015].items if i.id == 1012)
     assert (item.status, item.completed, item.rate) == ("COMPLETED", True, 3.0)
     assert [c["new"] for c in _item_changes(entry)] == ["COMPLETED"]
 

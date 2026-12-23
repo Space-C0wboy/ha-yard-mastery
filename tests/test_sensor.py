@@ -107,7 +107,7 @@ async def test_soil_test_and_nutrients(hass, load_entry):
     assert state.attributes["test_date"] == "2026-09-30"
     assert state.attributes["informs_program"] is True
     assert "Flagship" in state.attributes["recommended_products"]
-    assert state.attributes["test_id"] == 70766
+    assert state.attributes["test_id"] == 1004
     assert state.attributes["description"] == "Overall Sample"
     assert state.attributes["test_type"] == "LAWN"
     assert state.attributes["can_inform_program"] is True
@@ -129,7 +129,7 @@ async def test_soil_test_falls_back_to_latest_completed(hass, load_entry):
 
 async def test_segments_and_diagnostics(hass, load_entry):
     entry = await _load(hass, load_entry)
-    front = hass.states.get(_by_uid(hass, entry)["user-guid-1_segment_637201"].entity_id)
+    front = hass.states.get(_by_uid(hass, entry)["user-guid-1_segment_1006"].entity_id)
     assert front.state == "667"
     assert front.attributes["friendly_name"] == "Yard Mastery Front Yard"
     assert front.attributes["segment_type"] == "LAWN"

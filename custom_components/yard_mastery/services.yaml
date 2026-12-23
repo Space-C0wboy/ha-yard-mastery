@@ -44,7 +44,7 @@ set_item_status:
     items:
       selector:
         object: {}
-      example: "[30869939]"
+      example: "[1011]"
     products:
       selector:
         text:

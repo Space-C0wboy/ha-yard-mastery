@@ -118,7 +118,7 @@ async def test_writes_off_refuses_reminder_create(hass, load_entry):
 async def test_window_event_edit_refused(hass, load_entry):
     await load_entry(allow_writes=True)
     entity = hass.data["calendar"].get_entity(ENTITY)
-    for uid in ("window-12848538", "journal-1552252"):
+    for uid in ("window-1002", "journal-1035"):
         with pytest.raises(HomeAssistantError, match="Use the yard_mastery actions"):
             await entity.async_update_event(uid, {"summary": "x"})
         with pytest.raises(HomeAssistantError, match="Use the yard_mastery actions"):

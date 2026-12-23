@@ -14,9 +14,9 @@ from custom_components.yard_mastery.writes import reminder_create, reminder_dism
 
 from .common import fixture, requested, url
 
-CURRENT = 12848538
-NEXT = 12848539
-SAVED = {"id": 1552252, "entryDate": "2026-10-19"}
+CURRENT = 1002
+NEXT = 1007
+SAVED = {"id": 1035, "entryDate": "2026-10-19"}
 
 
 def sent(mock, method: str, path: str) -> list:
@@ -67,7 +67,7 @@ async def test_writes_gate_off_then_on(hass, mock_ym, load_entry):
         await _call(hass, "log_application", {"products": [{"product": "Flagship"}]})
     for action, data in (
         ("set_item_status", {"status": "done", "products": ["Flagship"]}),
-        ("set_item_status", {"status": "skipped", "items": [30869939]}),
+        ("set_item_status", {"status": "skipped", "items": [1011]}),
         ("set_item_status", {"status": "not_done", "products": ["Flagship"]}),
         ("log_activity", {"activities": ["mow"]}),
         ("delete_journal_entry", {"entry_id": 1}),
@@ -93,12 +93,12 @@ async def test_log_application_defaults_to_current_window(hass, mock_ym, load_en
     await _call(hass, "log_application")
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
     apps = {a["bundleItemIds"][0]: a for a in body["productApplications"]}
-    assert apps.keys() == {30869937, 30869938, 30869936}
+    assert apps.keys() == {1008, 1009, 1010}
     # appliedRate is the total over the entry's 893 sq ft: rate x 893 / 1000, to 0.01
-    assert apps[30869937]["appliedRate"] == 2.68
-    assert apps[30869938]["appliedRate"] == 2.68
-    assert apps[30869936]["appliedRate"] == 8.04
-    assert apps[30869937]["product"]["id"] == 147
+    assert apps[1008]["appliedRate"] == 2.68
+    assert apps[1009]["appliedRate"] == 2.68
+    assert apps[1010]["appliedRate"] == 8.04
+    assert apps[1008]["product"]["id"] == 147
     assert all(a["product"]["measure"] is None for a in apps.values())
     assert body["tempValue"] == 62
     assert body["entryDate"] == "2026-10-19"
@@ -138,12 +138,12 @@ async def test_log_application_merges_existing_entry(hass, mock_ym, load_entry):
     mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
     await _call(hass, "log_application", {"products": [{"product": "Flagship", "amount": 3.0}]})
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
-    assert body["id"] == 1552252
+    assert body["id"] == 1035
     assert body["attachments"] == existing["attachments"]
     rates = {a["product"]["name"]: a["appliedRate"] for a in body["productApplications"]}
     assert rates == {"Compaction Cure": 9.0, "Prodiamine": 2.9, "Flagship": 3.0}
     flagship = next(a for a in body["productApplications"] if a["product"]["name"] == "Flagship")
-    assert flagship["bundleItemIds"] == [30869937]
+    assert flagship["bundleItemIds"] == [1008]
     assert any(
         c.startswith("GET /v3/journal/entry?") and "date=2026-10-19" in c
         for c in requested(mock_ym)
@@ -168,7 +168,7 @@ def _item_state(bundle_id: int, fixture_name: str, **changes) -> dict:
 
 
 def _dimension(status: str) -> dict:
-    """load_entry kwargs with the next window's Dimension item (30869939) in `status`."""
+    """load_entry kwargs with the next window's Dimension item (1011) in `status`."""
     return _item_state(
         NEXT, "bundle_next", status=status, completed=status == "COMPLETED", journalEntryDate=None
     )
@@ -185,9 +185,9 @@ async def test_set_item_status_skips_open_item(hass, mock_ym, load_entry):
         hass, "set_item_status", {"status": "skipped", "products": ["Dimension"], "window": "next"}
     )
     assert sent(mock_ym, "PUT", "/v1/dlux/user-bundle-item/change-status") == [
-        {"bundleItemIds": [30869939], "status": "SKIPPED"}
+        {"bundleItemIds": [1011], "status": "SKIPPED"}
     ]
-    assert response == {"items": [{"item": 30869939, "product": "Dimension", "action": "skipped"}]}
+    assert response == {"items": [{"item": 1011, "product": "Dimension", "action": "skipped"}]}
 
 
 async def test_set_item_status_skip_done_item_is_refused(hass, mock_ym, load_entry):
@@ -203,13 +203,11 @@ async def test_set_item_status_skip_done_item_is_refused(hass, mock_ym, load_ent
 async def test_set_item_status_not_done_unskips(hass, mock_ym, load_entry):
     await load_entry(allow_writes=True, **_dimension("SKIPPED"))
     mock_ym.put(url("/v1/dlux/user-bundle-item/change-status"), status=200)
-    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [30869939]})
+    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [1011]})
     assert sent(mock_ym, "PUT", "/v1/dlux/user-bundle-item/change-status") == [
-        {"bundleItemIds": [30869939], "status": "CREATED"}
+        {"bundleItemIds": [1011], "status": "CREATED"}
     ]
-    assert response == {
-        "items": [{"item": 30869939, "product": "Dimension", "action": "unskipped"}]
-    }
+    assert response == {"items": [{"item": 1011, "product": "Dimension", "action": "unskipped"}]}
 
 
 async def test_set_item_status_not_done_removes_the_application(hass, mock_ym, load_entry):
@@ -229,14 +227,14 @@ async def test_set_item_status_not_done_removes_the_application(hass, mock_ym, l
         for c in requested(mock_ym)
     )
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
-    assert body["id"] == 1552252
+    assert body["id"] == 1035
     assert body["entryDate"] == "2026-10-19"
     assert body["lawnSqFt"] == 893
     assert body["activities"] == existing["activities"]
     assert body["attachments"] == existing["attachments"]
     assert {a["product"]["name"]: a["bundleItemIds"] for a in body["productApplications"]} == {
-        "Compaction Cure": [30869936],
-        "Prodiamine": [30869938],
+        "Compaction Cure": [1010],
+        "Prodiamine": [1009],
     }
     assert all(a["product"]["measure"] is None for a in body["productApplications"])
     assert body["bundleDetails"] is None
@@ -244,7 +242,7 @@ async def test_set_item_status_not_done_removes_the_application(hass, mock_ym, l
     assert response == {
         "items": [
             {
-                "item": 30869937,
+                "item": 1008,
                 "product": "Flagship",
                 "action": "removed",
                 "date": "2026-10-19",
@@ -259,14 +257,14 @@ async def test_set_item_status_not_done_unlinks_one_of_two_items(hass, mock_ym, 
     flagship = next(
         a for a in existing["productApplications"] if a["product"]["name"] == "Flagship"
     )
-    flagship["bundleItemIds"] = [30869935, 30869937]
+    flagship["bundleItemIds"] = [1030, 1008]
     await load_entry(allow_writes=True, overrides={"/v3/journal/entry": existing})
     mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
-    await _call(hass, "set_item_status", {"status": "not_done", "items": [30869937]})
+    await _call(hass, "set_item_status", {"status": "not_done", "items": [1008]})
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
     apps = {a["product"]["name"]: a for a in body["productApplications"]}
     assert apps.keys() == {"Compaction Cure", "Prodiamine", "Flagship"}
-    assert apps["Flagship"]["bundleItemIds"] == [30869935]
+    assert apps["Flagship"]["bundleItemIds"] == [1030]
     assert apps["Flagship"]["appliedRate"] == flagship["appliedRate"]
 
 
@@ -293,9 +291,9 @@ async def test_set_item_status_not_done_deletes_an_emptied_entry(hass, mock_ym, 
     entry = await load_entry(
         allow_writes=True, overrides={"/v3/journal/entry": _only_flagship(body=body)}
     )
-    mock_ym.delete(url("/v1/journal/entry/1552252"), status=200)
-    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [30869937]})
-    assert [c.split("?")[0] for c in _writes(mock_ym)] == ["DELETE /v1/journal/entry/1552252"]
+    mock_ym.delete(url("/v1/journal/entry/1035"), status=200)
+    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [1008]})
+    assert [c.split("?")[0] for c in _writes(mock_ym)] == ["DELETE /v1/journal/entry/1035"]
     assert response["items"][0]["journal_entry"] == "deleted"
     assert "journal:2026-10-19" not in entry.runtime_data.store.latest
 
@@ -319,7 +317,7 @@ async def test_set_item_status_not_done_keeps_an_entry_with_other_content(
 ):
     await load_entry(allow_writes=True, overrides={"/v3/journal/entry": _only_flagship(**extra)})
     mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
-    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [30869937]})
+    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [1008]})
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
     assert body["productApplications"] == []
     assert not [c for c in requested(mock_ym) if c.startswith("DELETE")]
@@ -335,7 +333,7 @@ async def test_set_item_status_not_done_without_a_linked_application_is_refused(
     ]
     await load_entry(allow_writes=True, overrides={"/v3/journal/entry": existing})
     with pytest.raises(ServiceValidationError, match="Flagship"):
-        await _call(hass, "set_item_status", {"status": "not_done", "items": [30869937]})
+        await _call(hass, "set_item_status", {"status": "not_done", "items": [1008]})
     assert not _writes(mock_ym)
 
 
@@ -350,7 +348,7 @@ async def test_set_item_status_not_done_on_open_item_changes_nothing(hass, mock_
     assert response == {
         "items": [
             {
-                "item": 30869939,
+                "item": 1011,
                 "product": "Dimension",
                 "action": "unchanged",
                 "reason": "already not done",
@@ -376,7 +374,7 @@ async def test_set_item_status_done_logs_a_linked_application(hass, mock_ym, loa
     assert body["lawnSqFt"] == 893
     assert body["bundleDetails"] is None
     (app,) = body["productApplications"]
-    assert app["bundleItemIds"] == [30869939]
+    assert app["bundleItemIds"] == [1011]
     assert app["appliedRate"] == 2.68  # 3.0 per 1000 sq ft on 893 sq ft
     assert app["product"]["id"] == 17
     assert app["product"]["measure"] is None
@@ -385,7 +383,7 @@ async def test_set_item_status_done_logs_a_linked_application(hass, mock_ym, loa
     assert response == {
         "items": [
             {
-                "item": 30869939,
+                "item": 1011,
                 "product": "Dimension",
                 "action": "logged",
                 "date": "2026-11-20",
@@ -398,11 +396,11 @@ async def test_set_item_status_done_logs_a_linked_application(hass, mock_ym, loa
 async def test_set_item_status_done_with_amount(hass, mock_ym, load_entry):
     await load_entry(allow_writes=True, overrides={"/v3/journal/entry": {"id": None}})
     mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
-    await _call(hass, "set_item_status", {"status": "done", "items": [30869939], "amount": 2.5})
+    await _call(hass, "set_item_status", {"status": "done", "items": [1011], "amount": 2.5})
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
     assert body["entryDate"] == "2026-10-19"
     assert body["productApplications"][0]["appliedRate"] == 2.5
-    assert body["productApplications"][0]["bundleItemIds"] == [30869939]
+    assert body["productApplications"][0]["bundleItemIds"] == [1011]
 
 
 async def test_set_item_status_done_links_an_existing_application(hass, mock_ym, load_entry):
@@ -417,7 +415,7 @@ async def test_set_item_status_done_links_an_existing_application(hass, mock_ym,
     await _call(hass, "set_item_status", {"status": "done", "products": ["Flagship"]})
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
     flagship = next(a for a in body["productApplications"] if a["product"]["name"] == "Flagship")
-    assert flagship["bundleItemIds"] == [30869937]
+    assert flagship["bundleItemIds"] == [1008]
     assert flagship["appliedRate"] == 2.8
     assert len(body["productApplications"]) == 3
 
@@ -432,14 +430,12 @@ async def test_set_item_status_amount_needs_one_item(hass, mock_ym, load_entry):
         )
     for status in ("skipped", "not_done"):
         with pytest.raises(ServiceValidationError, match="done"):
-            await _call(
-                hass, "set_item_status", {"status": status, "items": [30869939], "amount": 2.0}
-            )
+            await _call(hass, "set_item_status", {"status": status, "items": [1011], "amount": 2.0})
         with pytest.raises(ServiceValidationError, match="done"):
             await _call(
                 hass,
                 "set_item_status",
-                {"status": status, "items": [30869939], "date": "2026-10-20"},
+                {"status": status, "items": [1011], "date": "2026-10-20"},
             )
     assert not _writes(mock_ym)
 
@@ -451,7 +447,7 @@ async def test_set_item_status_done_on_done_item_changes_nothing(hass, mock_ym, 
     assert response == {
         "items": [
             {
-                "item": 30869937,
+                "item": 1008,
                 "product": "Flagship",
                 "action": "unchanged",
                 "reason": "already done on 2026-10-19",
@@ -468,7 +464,7 @@ async def test_set_item_status_done_without_rate_needs_an_amount(hass, mock_ym, 
     kwargs["overrides"]["/v3/journal/entry"] = {"id": None}
     await load_entry(allow_writes=True, **kwargs)
     with pytest.raises(ServiceValidationError, match="amount"):
-        await _call(hass, "set_item_status", {"status": "done", "items": [30869939]})
+        await _call(hass, "set_item_status", {"status": "done", "items": [1011]})
     assert not _writes(mock_ym)
 
 
@@ -476,12 +472,12 @@ async def test_set_item_status_logbook(hass, mock_ym, load_entry):
     entry = await load_entry(allow_writes=True)
     events = async_capture_events(hass, "logbook_entry")
     mock_ym.put(url("/v1/dlux/user-bundle-item/change-status"), status=200)
-    await _call(hass, "set_item_status", {"status": "skipped", "items": [30869939]})
+    await _call(hass, "set_item_status", {"status": "skipped", "items": [1011]})
     await hass.async_block_till_done()
     assert [e.data["message"] for e in events] == ["Home Assistant set Dimension to skipped"]
     last = entry.runtime_data.store.history[-1]
     assert last["kind"] == "write_set_item_status"
-    assert last["detail"]["items"] == [30869939]
+    assert last["detail"]["items"] == [1011]
 
 
 def _entry_on(day: str) -> dict:
@@ -504,20 +500,18 @@ async def test_set_item_status_not_done_unskips_and_unlinks(hass, mock_ym, load_
     events = async_capture_events(hass, "logbook_entry")
     mock_ym.put(url("/v1/dlux/user-bundle-item/change-status"), status=200)
     mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
-    response = await _call(
-        hass, "set_item_status", {"status": "not_done", "items": [30869939, 30869937]}
-    )
+    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [1011, 1008]})
     await hass.async_block_till_done()
     assert sent(mock_ym, "PUT", "/v1/dlux/user-bundle-item/change-status") == [
-        {"bundleItemIds": [30869939], "status": "CREATED"}
+        {"bundleItemIds": [1011], "status": "CREATED"}
     ]
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
     assert "Flagship" not in {a["product"]["name"] for a in body["productApplications"]}
     assert [i["action"] for i in response["items"]] == ["unskipped", "removed"]
     assert len(events) == 2
     assert [h["detail"]["items"] for h in entry.runtime_data.store.history[-2:]] == [
-        [30869939],
-        [30869937],
+        [1011],
+        [1008],
     ]
 
 
@@ -528,7 +522,7 @@ async def test_set_item_status_partial_failure_records_what_went_through(hass, m
     mock_ym.post(url("/v2/journal/entry"), status=500)
     polls = sum("/v4/home/bundle" in c for c in requested(mock_ym))
     with pytest.raises(HomeAssistantError) as err:
-        await _call(hass, "set_item_status", {"status": "not_done", "items": [30869939, 30869937]})
+        await _call(hass, "set_item_status", {"status": "not_done", "items": [1011, 1008]})
     await hass.async_block_till_done()
     message = str(err.value)
     assert "Changed before the failure: unskipped Dimension" in message
@@ -536,7 +530,7 @@ async def test_set_item_status_partial_failure_records_what_went_through(hass, m
     assert [e.data["message"] for e in events] == ["Home Assistant set Dimension to not done"]
     last = entry.runtime_data.store.history[-1]
     assert last["kind"] == "write_set_item_status"
-    assert last["detail"]["items"] == [30869939]
+    assert last["detail"]["items"] == [1011]
     assert sum("/v4/home/bundle" in c for c in requested(mock_ym)) == polls + 1
 
 
@@ -555,16 +549,14 @@ async def test_set_item_status_not_done_on_two_journal_dates(hass, mock_ym, load
     )
     await load_entry(allow_writes=True)
     mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
-    mock_ym.delete(url("/v1/journal/entry/1552252"), status=200)
-    response = await _call(
-        hass, "set_item_status", {"status": "not_done", "items": [30869935, 30869937]}
-    )
+    mock_ym.delete(url("/v1/journal/entry/1035"), status=200)
+    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [1030, 1008]})
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
-    assert body["id"] == 1548551
+    assert body["id"] == 1034
     assert [a["product"]["name"] for a in body["productApplications"]] == ["Spoon Juice"]
     assert [c.split("?")[0] for c in _writes(mock_ym)] == [
         "POST /v2/journal/entry",
-        "DELETE /v1/journal/entry/1552252",
+        "DELETE /v1/journal/entry/1035",
     ]
     assert [(i["date"], i["journal_entry"]) for i in response["items"]] == [
         ("2026-10-08", "saved"),
@@ -576,7 +568,7 @@ async def test_set_item_status_not_done_without_journal_date_is_refused(hass, mo
     kwargs = _item_state(CURRENT, "bundle_current", journalEntryDate=None)
     await load_entry(allow_writes=True, **kwargs)
     with pytest.raises(ServiceValidationError, match="no journal date for Flagship"):
-        await _call(hass, "set_item_status", {"status": "not_done", "items": [30869937]})
+        await _call(hass, "set_item_status", {"status": "not_done", "items": [1008]})
     assert not _writes(mock_ym)
 
 
@@ -590,8 +582,8 @@ async def test_set_item_status_not_done_strips_the_apps_notes(hass, mock_ym, loa
     await load_entry(
         allow_writes=True, overrides={"/v3/journal/entry": _only_flagship(body=_APP_NOTES)}
     )
-    mock_ym.delete(url("/v1/journal/entry/1552252"), status=200)
-    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [30869937]})
+    mock_ym.delete(url("/v1/journal/entry/1035"), status=200)
+    response = await _call(hass, "set_item_status", {"status": "not_done", "items": [1008]})
     assert response["items"][0]["journal_entry"] == "deleted"
 
 
@@ -599,7 +591,7 @@ async def test_set_item_status_not_done_keeps_other_notes(hass, mock_ym, load_en
     body = _APP_NOTES + "<br><p>Watered in.</p>"
     await load_entry(allow_writes=True, overrides={"/v3/journal/entry": _only_flagship(body=body)})
     mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
-    await _call(hass, "set_item_status", {"status": "not_done", "items": [30869937]})
+    await _call(hass, "set_item_status", {"status": "not_done", "items": [1008]})
     (saved,) = sent(mock_ym, "POST", "/v2/journal/entry")
     assert saved["body"] == "<br><p>Watered in.</p>"  # what the app's own stripping leaves
 
@@ -609,10 +601,10 @@ async def test_set_item_status_done_on_skipped_item(hass, mock_ym, load_entry):
     kwargs["overrides"]["/v3/journal/entry"] = {"id": None}
     await load_entry(allow_writes=True, **kwargs)
     mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
-    await _call(hass, "set_item_status", {"status": "done", "items": [30869939]})
+    await _call(hass, "set_item_status", {"status": "done", "items": [1011]})
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
     (app,) = body["productApplications"]
-    assert app["bundleItemIds"] == [30869939]
+    assert app["bundleItemIds"] == [1011]
     assert app["appliedRate"] == 2.68
     assert not sent(mock_ym, "PUT", "/v1/dlux/user-bundle-item/change-status")
 
@@ -629,9 +621,9 @@ async def test_set_item_status_done_merges_into_existing_entry(hass, mock_ym, lo
     )
     await load_entry(allow_writes=True, overrides={"/v3/journal/entry": existing})
     mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
-    await _call(hass, "set_item_status", {"status": "done", "items": [30869939]})
+    await _call(hass, "set_item_status", {"status": "done", "items": [1011]})
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
-    assert body["id"] == 1552252
+    assert body["id"] == 1035
     assert body["lawnSqFt"] == 900
     assert body["tempValue"] == 60
     assert body["body"] == "<p>Watered in.</p>"
@@ -640,7 +632,7 @@ async def test_set_item_status_done_merges_into_existing_entry(hass, mock_ym, lo
     apps = {a["product"]["name"]: a for a in body["productApplications"]}
     assert apps.keys() == {"Compaction Cure", "Prodiamine", "Flagship", "Dimension"}
     assert apps["Dimension"]["appliedRate"] == 2.7  # 3.0 per 1000 on the entry's 900 sq ft
-    assert apps["Flagship"]["bundleItemIds"] == [30869937]
+    assert apps["Flagship"]["bundleItemIds"] == [1008]
 
 
 async def test_set_item_status_done_amount_refuses_to_overwrite(hass, mock_ym, load_entry):
@@ -734,7 +726,7 @@ async def test_log_activity_uses_activity_objects(hass, mock_ym, load_entry):
     (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
     # Mow from /v1/journal/entry/activity, Edge from the calendar filter options.
     assert body["activities"] == [{"id": 1, "name": "Mow"}, {"id": 3, "name": "Edge"}]
-    assert [s["id"] for s in body["lawnSegments"]] == [637201]
+    assert [s["id"] for s in body["lawnSegments"]] == [1006]
     assert body["body"] == "Short"
     assert body["productApplications"] == []
 
@@ -778,13 +770,13 @@ def _write_photo(directory: str) -> str:
 async def test_delete_journal_entry_by_date(hass, mock_ym, load_entry):
     entry = await load_entry(allow_writes=True, overrides={"/v3/journal/entry": _entry_10_19()})
     assert "journal:2026-10-19" in entry.runtime_data.store.latest
-    mock_ym.delete(url("/v1/journal/entry/1552252"), status=200)
+    mock_ym.delete(url("/v1/journal/entry/1035"), status=200)
     mock_ym.delete(url("/v1/journal/entry/42"), status=200)
     events = async_capture_events(hass, "logbook_entry")
     with pytest.raises(vol.Invalid):
         await _call(hass, "delete_journal_entry")  # no silent default to today
     await _call(hass, "delete_journal_entry", {"date": "2026-10-19"})
-    assert any(c.startswith("DELETE /v1/journal/entry/1552252") for c in requested(mock_ym))
+    assert any(c.startswith("DELETE /v1/journal/entry/1035") for c in requested(mock_ym))
     assert (
         "journal:2026-10-19" not in entry.runtime_data.store.latest
     )  # the stored payload is not re-added
@@ -799,7 +791,7 @@ async def test_set_item_status_items_not_combined(hass, load_entry):
     await load_entry(allow_writes=True)
     for extra in ({"products": ["Dimension"]}, {"window": "next"}):
         with pytest.raises(vol.Invalid):
-            await _call(hass, "set_item_status", {"status": "done", "items": [30869939], **extra})
+            await _call(hass, "set_item_status", {"status": "done", "items": [1011], **extra})
 
 
 async def test_reminder_payloads(hass, mock_ym, load_entry):

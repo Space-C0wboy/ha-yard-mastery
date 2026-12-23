@@ -1,20 +1,20 @@
 [
   {
     "color": "#F67423",
-    "id": 637203,
+    "id": 1005,
     "latLngPoints": "[]",
     "name": "Side Yard",
     "segmentType": "LAWN",
     "squareFeet": 226,
-    "yardId": 323339
+    "yardId": 1003
   },
   {
     "color": "#FFEA37",
-    "id": 637201,
+    "id": 1006,
     "latLngPoints": "[]",
     "name": "Front Yard",
     "segmentType": "LAWN",
     "squareFeet": 667,
-    "yardId": 323339
+    "yardId": 1003
   }
 ]
