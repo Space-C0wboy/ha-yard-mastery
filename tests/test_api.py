@@ -212,7 +212,7 @@ async def test_errors_do_not_carry_the_barcode(mock_ym, session):
     assert str(err.value).endswith("barcode=*** failed")
 
 
-async def test_redirects_are_refused(session, monkeypatch):
+async def test_redirects_are_refused(socket_enabled, session, monkeypatch):
     # A real local server: the response mock does not follow redirects the way aiohttp does.
     followed = []
 

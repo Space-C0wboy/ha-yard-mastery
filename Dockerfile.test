@@ -1,4 +1,6 @@
 FROM python:3.14
 COPY requirements_test.txt /tmp/requirements_test.txt
 RUN pip install --no-cache-dir -r /tmp/requirements_test.txt
+# Second pass with HA's own constraints: HA leaves transitive packages such as habluetooth unpinned.
+RUN pip install --no-cache-dir -r /tmp/requirements_test.txt -c "$(python -c 'import homeassistant; print(homeassistant.__path__[0])')/package_constraints.txt"
 WORKDIR /src
