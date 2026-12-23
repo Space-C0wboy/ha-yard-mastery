@@ -5,6 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 import aiohttp
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from aioresponses import CallbackResult
 
 from custom_components.yard_mastery.api import (
@@ -208,3 +210,29 @@ async def test_errors_do_not_carry_the_barcode(mock_ym, session):
         if call == client.stilp_products:
             assert "/stilp/products/***" in str(err.value)
     assert str(err.value).endswith("barcode=*** failed")
+
+
+async def test_redirects_are_refused(session, monkeypatch):
+    # A real local server: the response mock does not follow redirects the way aiohttp does.
+    followed = []
+
+    async def redirect(request):
+        raise web.HTTPTemporaryRedirect("/elsewhere")
+
+    async def elsewhere(request):
+        followed.append(await request.text())
+        return web.json_response({"accessToken": "tok-elsewhere"})
+
+    app = web.Application()
+    app.router.add_route("*", "/elsewhere", elsewhere)
+    app.router.add_route("*", "/{path:.*}", redirect)
+    async with TestServer(app) as server:
+        monkeypatch.setattr(
+            "custom_components.yard_mastery.api.BASE_URL", str(server.make_url("")).rstrip("/")
+        )
+        client = make_client(session)
+        for call in (client.login, client.yard, lambda: client.set_item_status([1], "COMPLETED")):
+            with pytest.raises(YmApiError, match="redirect refused"):
+                await call()
+    assert followed == []
+    assert client.token == "tok"
