@@ -151,7 +151,21 @@ def _coordinator(hass: HomeAssistant, call: ServiceCall) -> YmCoordinator:
     )
 
 
+def _without_photo_links(value: Any) -> Any:
+    """`value` without photo links and storage names: both contain the account's user id."""
+    if isinstance(value, dict):
+        return {
+            k: _without_photo_links(v)
+            for k, v in value.items()
+            if k not in ("hostedUrl", "reference")
+        }
+    if isinstance(value, list):
+        return [_without_photo_links(v) for v in value]
+    return value
+
+
 def _respond(value: Any) -> dict:
+    value = _without_photo_links(value)
     if isinstance(value, dict):
         return value
     return {} if value is None else {"result": value}

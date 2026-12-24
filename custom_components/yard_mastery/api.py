@@ -47,7 +47,7 @@ class YmConnectionError(YmError):
 
 
 class YmApiError(YmError):
-    """Any other 4xx."""
+    """A redirect or any other 4xx."""
 
     def __init__(self, status: int, message: str = "") -> None:
         super().__init__(f"Yard Mastery returned HTTP {status} {message}".strip())
@@ -114,6 +114,8 @@ class YardMasteryClient:
                 # A callable builds a fresh single-use body (multipart) per attempt.
                 data=data() if callable(data) else data,
                 timeout=_TIMEOUT,
+                # A 307 or 308 would send the body (at login, the password) on to another host.
+                allow_redirects=False,
             ) as resp:
                 status = resp.status
                 try:
@@ -122,6 +124,8 @@ class YardMasteryClient:
                     raise YmApiError(status, mask(f"undecodable body on {method} {path}")) from err
         except (aiohttp.ClientError, TimeoutError) as err:
             raise YmConnectionError(mask(f"{method} {path}: {err}")) from err
+        if 300 <= status < 400:
+            raise YmApiError(status, mask(f"on {method} {path}: redirect refused"))
         if status >= 500:
             raise YmConnectionError(mask(f"{method} {path}: HTTP {status}"))
         body: Any = None

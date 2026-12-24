@@ -9,33 +9,33 @@
       "daysOld": 19,
       "description": "Overall Sample",
       "doesInformLawnProgram": true,
-      "id": 70766,
+      "id": 1004,
       "statusDisplayName": "Completed",
       "tags": [
         {
           "color": "#FFEA37",
-          "id": 637201,
+          "id": 1006,
           "name": "Front Yard",
           "segmentType": "LAWN",
           "type": "SEGMENT"
         },
         {
           "color": "#A2339F",
-          "id": 637202,
+          "id": 1036,
           "name": "Back Yard",
           "segmentType": "LAWN",
           "type": "SEGMENT"
         },
         {
           "color": "#F67423",
-          "id": 637203,
+          "id": 1005,
           "name": "Side Yard",
           "segmentType": "LAWN",
           "type": "SEGMENT"
         },
         {
           "color": "#14985E",
-          "id": 638168,
+          "id": 1037,
           "name": "Front Garden Bed",
           "segmentType": "LAWN",
           "type": "SEGMENT"
