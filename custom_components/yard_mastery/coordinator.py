@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -114,6 +115,8 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         )
         self.client = client
         self.store = store
+        # A save posts the whole day's entry back, so journal writes run one at a time.
+        self.journal_lock = asyncio.Lock()
         self.force_slow = False
         self._last_slow: datetime | None = None
         self._last_reference: datetime | None = None

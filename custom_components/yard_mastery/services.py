@@ -34,6 +34,7 @@ from .writes import (
     resolve_items,
     resolve_product,
     resolve_window,
+    run_journal_write,
     run_write,
     run_write_steps,
     strip_auto_notes,
@@ -257,7 +258,7 @@ async def _save_journal(
         )
         return await coordinator.client.save_journal_entry(body)
 
-    return await run_write(coordinator, kind, detail, save)
+    return await run_journal_write(coordinator, kind, detail, save)
 
 
 # ---- handlers --------------------------------------------------------------
@@ -361,7 +362,8 @@ async def _set_item_status(coordinator: YmCoordinator, call: ServiceCall) -> Any
     if status == "skipped":
         return await _skip_items(coordinator, items)
     if status == "not_done":
-        return await _undo_items(coordinator, items)
+        async with coordinator.journal_lock:
+            return await _undo_items(coordinator, items)
     return await _complete_items(coordinator, call, items, amount)
 
 
@@ -610,7 +612,7 @@ async def _add_photo(coordinator: YmCoordinator, call: ServiceCall) -> Any:
         image = (await async_get_image(hass, entity_id)).content
         filename, source = f"{object_id}.jpg", entity_id
     detail = {"date": day.isoformat(), "source": source}
-    return await run_write(
+    return await run_journal_write(
         coordinator,
         "add_photo",
         detail,
@@ -639,7 +641,7 @@ async def _delete_journal_entry(coordinator: YmCoordinator, call: ServiceCall) -
             coordinator.store.drop(f"journal:{gone.isoformat()}")
         return result
 
-    return await run_write(coordinator, "delete_journal_entry", detail, delete)
+    return await run_journal_write(coordinator, "delete_journal_entry", detail, delete)
 
 
 async def _create_reminder(coordinator: YmCoordinator, call: ServiceCall) -> Any:

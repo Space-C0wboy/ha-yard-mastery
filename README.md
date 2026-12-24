@@ -146,7 +146,7 @@ With **Allow changes** on, you can create, edit and delete **reminders** from th
 ## Actions
 
 > [!IMPORTANT]
-> With **Allow changes** off, every action except `refresh` and `import_history` fails with *"Changes to Yard Mastery are turned off in the integration's options"*. Every change is written to the logbook and the change log, then followed by a refresh. All actions take an optional `config_entry_id` (only needed with several accounts) and return what they changed; photo links are left out, because they contain your user id.
+> With **Allow changes** off, every action except `refresh` and `import_history` fails with *"Changes to Yard Mastery are turned off in the integration's options"*. Every change is written to the logbook and the change log, then followed by a refresh. Actions that change the journal run one at a time, so several at once all keep their changes. All actions take an optional `config_entry_id` (only needed with several accounts) and return what they changed; photo links are left out, because they contain your user id.
 
 | Action | What it does |
 |--------|--------------|

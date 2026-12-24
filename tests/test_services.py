@@ -1,8 +1,10 @@
 """Tests for the Yard Mastery actions: write gate, journal writes, item status, photos, reminders."""
 
+import asyncio
 import copy
 import re
 from datetime import date
+from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
@@ -919,8 +921,6 @@ async def test_log_application_soil_temp_unit_from_payload(hass, mock_ym, load_e
 
 
 async def test_write_auth_failure_is_an_error_and_starts_reauth(hass, mock_ym, load_entry):
-    from unittest.mock import patch
-
     from homeassistant.exceptions import HomeAssistantError
 
     from custom_components.yard_mastery.api import YardMasteryClient, YmAuthError
@@ -955,3 +955,51 @@ async def test_responses_leave_out_photo_links(hass, mock_ym, load_entry):
     expected = {**SAVED, "attachments": [{"id": 7}]}
     assert await _call(hass, "add_photo", {"file": path}) == expected
     assert await _call(hass, "log_activity", {"activities": ["mow"]}) == expected
+
+
+async def test_simultaneous_journal_writes_keep_every_change(hass, mock_ym, load_entry):
+    # Each save posts the whole entry back, so overlapping actions must not start from the same copy.
+    entry = await load_entry(allow_writes=True)
+    www = hass.config.path("www")
+    hass.config.allowlist_external_dirs.add(www)
+    path = await hass.async_add_executor_job(_write_photo, www)
+    saved = {**_entry_10_19(), "attachments": [], "activities": []}
+
+    async def other_actions_run():
+        for _ in range(50):  # the clock is frozen, so a timed sleep would never end
+            await asyncio.sleep(0)
+
+    async def get(day):
+        found = copy.deepcopy(saved)
+        await other_actions_run()
+        return found
+
+    async def post(body):
+        await other_actions_run()
+        saved.update(copy.deepcopy(body))
+        return SAVED
+
+    async def add_photo(day, image, filename):
+        await other_actions_run()
+        saved["attachments"].append({"id": 7})
+        return SAVED
+
+    client = entry.runtime_data.client
+    with (
+        patch.object(client, "journal_entry", get),
+        patch.object(client, "save_journal_entry", post),
+        patch.object(client, "add_journal_photo", add_photo),
+    ):
+        await asyncio.gather(
+            _call(hass, "log_activity", {"activities": ["mow"]}),
+            _call(hass, "set_item_status", {"status": "not_done", "items": [1008]}),
+            _call(hass, "log_application", {"products": [{"product": "Dimension", "amount": 1}]}),
+            _call(hass, "add_photo", {"file": path}),
+        )
+    assert [a["name"] for a in saved["activities"]] == ["Mow"]
+    assert {a["product"]["name"] for a in saved["productApplications"]} == {
+        "Compaction Cure",
+        "Prodiamine",
+        "Dimension",
+    }
+    assert saved["attachments"] == [{"id": 7}]

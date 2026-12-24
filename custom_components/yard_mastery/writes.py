@@ -75,6 +75,18 @@ async def run_write(
     return result
 
 
+async def run_journal_write(
+    coordinator: YmCoordinator, kind: str, detail: dict, call: Callable[[], Awaitable[Any]]
+) -> Any:
+    """run_write for a call that changes a journal entry: one at a time, so none overwrites another."""
+
+    async def locked() -> Any:
+        async with coordinator.journal_lock:
+            return await call()
+
+    return await run_write(coordinator, kind, detail, locked)
+
+
 def _record(coordinator: YmCoordinator, kind: str, detail: dict) -> None:
     coordinator.hass.bus.async_fire(
         "logbook_entry",
