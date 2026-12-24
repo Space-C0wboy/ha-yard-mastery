@@ -146,6 +146,28 @@ async def test_update_reminder_event_puts_new_date_and_title(hass, mock_ym, load
     ]
 
 
+async def test_date_only_edit_keeps_reminder_text(hass, mock_ym, load_entry):
+    # HA's calendar dialog always sends the summary back, so what is read must write back unchanged.
+    reminder = {
+        "id": 77,
+        "createDate": "2026-10-01T12:00:00.000Z",
+        "detail": "<p>Don&#x27;t mow &amp; edge &lt;front&gt;</p>",
+        "dismissDate": None,
+        "dueDate": "2026-10-25",
+    }
+    calendar = fixture("calendar_2026")
+    calendar["years"][0]["days"].append({"date": "2026-10-25", "reminders": [reminder]})
+    await load_entry(allow_writes=True, calendars={2026: calendar})
+    event = next(e for e in await _events(hass) if e.uid == "reminder-77")
+    assert event.summary == "Don't mow & edge <front>"
+    mock_ym.put(url("/v1/reminder"), payload=reminder)
+    entity = hass.data["calendar"].get_entity(ENTITY)
+    await entity.async_update_event(
+        "reminder-77", {"dtstart": date(2026, 10, 27), "summary": event.summary}
+    )
+    assert sent(mock_ym, "PUT", "/v1/reminder") == [{**reminder, "dueDate": "2026-10-27"}]
+
+
 async def test_events_in_a_range_not_ending_at_midnight(hass, load_entry):
     # A trigger look-ahead crossing midnight still sees the window that starts the next day.
     await load_entry()

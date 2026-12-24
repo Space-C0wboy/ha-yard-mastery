@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 from collections.abc import Iterable
@@ -271,7 +272,7 @@ def _parse_reminder(raw: dict, fallback_day: date | None) -> Reminder:
         raise ValueError("reminder without id/date")
     title = raw.get("name") or raw.get("title")
     if not title and isinstance(raw.get("detail"), str):
-        title = " ".join(re.sub(r"<[^>]+>", " ", raw["detail"]).split())
+        title = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", raw["detail"])).split())
     return Reminder(
         id=raw["id"],
         due=due,
