@@ -150,6 +150,35 @@ async def test_log_application_merges_existing_entry(hass, mock_ym, load_entry):
     )
 
 
+@pytest.mark.parametrize("data", [{"products": [{"product": "Flagship"}]}, {}])
+async def test_log_application_without_amount_keeps_the_recorded_one(
+    hass, mock_ym, load_entry, data
+):
+    # The recommended totals are 2.68, 2.68 and 8.04; what the person recorded wins, named or by window.
+    existing = _entry_10_19()
+    recorded = {a["product"]["name"]: a["appliedRate"] for a in existing["productApplications"]}
+    assert recorded["Flagship"] == 2.8
+    created = _all_created()
+    created["overrides"]["/v3/journal/entry"] = existing
+    await load_entry(allow_writes=True, **created)
+    mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
+    await _call(hass, "log_application", data)
+    (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
+    assert {a["product"]["name"]: a["appliedRate"] for a in body["productApplications"]} == recorded
+
+
+async def test_log_application_fills_in_a_missing_recorded_amount(hass, mock_ym, load_entry):
+    existing = _entry_10_19()
+    for app in existing["productApplications"]:
+        app["appliedRate"] = None
+    await load_entry(allow_writes=True, overrides={"/v3/journal/entry": existing})
+    mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
+    await _call(hass, "log_application", {"products": [{"product": "Flagship"}]})
+    (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
+    rates = {a["product"]["name"]: a["appliedRate"] for a in body["productApplications"]}
+    assert rates["Flagship"] == 2.68
+
+
 def _item_state(bundle_id: int, fixture_name: str, **changes) -> dict:
     """load_entry kwargs with every item of one window (calendar and details) changed."""
     calendar = fixture("calendar_2026")

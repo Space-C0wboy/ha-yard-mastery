@@ -292,8 +292,17 @@ async def _log_application(coordinator: YmCoordinator, call: ServiceCall) -> Any
         ]
 
     def applications(lawn: float | None, existing: dict | None) -> list[dict]:
+        recorded = {
+            (a.get("product") or {}).get("id")
+            for a in (existing or {}).get("productApplications") or []
+            if isinstance(a, dict) and a.get("appliedRate") is not None
+        }
         built = []
         for product, amount, rate, coverage, ids in planned:
+            if amount is None and product.get("id") in recorded:
+                # Already on that day's entry: no appliedRate keeps the amount recorded there.
+                built.append({"appliedRate": None, "bundleItemIds": ids, "product": product})
+                continue
             if amount is None:
                 amount = total_amount(rate, coverage, lawn)
             if amount is None:

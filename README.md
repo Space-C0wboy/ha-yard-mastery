@@ -163,6 +163,7 @@ With **Allow changes** on, you can create, edit and delete **reminders** from th
 - `products` is a list of `product` (name or id) and optional `amount`.
 - `amount` is the **total amount applied over your whole lawn** — the same number the app records, not a per-1,000 sq ft rate.
 - Leave `amount` out and the recommended total is used: rate × lawn size ÷ coverage. The lawn size is the one the app measured for your yard.
+- If that day's entry already has the product, leaving `amount` out keeps the amount recorded there. Give `amount` to change it.
 - Optional: `areas` (lawn area names), `notes`, `soil_temp` (defaults to today's ZIP soil temperature).
 
 > [!WARNING]
