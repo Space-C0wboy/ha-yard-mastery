@@ -380,6 +380,39 @@ async def test_journal_entry_deleted_in_the_app_leaves_ha(load_entry):
     assert deleted == ["journal:2026-10-08"]
 
 
+def _calendar_without_window(window_id: int) -> dict:
+    raw = copy.deepcopy(fixture("calendar_2026"))
+    for year in raw["years"]:
+        for day in year["days"]:
+            if (day.get("bundle") or {}).get("id") == window_id:
+                day.pop("bundle")
+    return raw
+
+
+async def test_window_removed_from_the_program_leaves_ha(load_entry, freezer):
+    # The stored details of 1015 outlive the program rebuild that dropped it from the calendar.
+    entry = await load_entry(calendars={2026: _calendar_without_window(1015)})
+    coordinator = entry.runtime_data
+    details = {**fixture("bundle_current"), "id": 1015}
+    coordinator.store.set_latest("bundle:1015", details)
+    # A window in a year without a stored calendar is not known to be gone.
+    coordinator.store.set_latest(
+        "bundle:9", {**details, "id": 9, "startDate": "2020-03-01", "endDate": "2020-04-01"}
+    )
+    freezer.tick(timedelta(minutes=30))
+    await coordinator.async_refresh()
+    windows = coordinator.data.snapshot.windows
+    assert 1015 not in windows
+    assert "bundle:1015" not in coordinator.store.latest
+    assert 9 in windows
+    assert 1019 in windows and "bundle:1019" in coordinator.store.latest
+
+
+async def test_current_window_missing_from_the_calendar_is_kept(load_entry):
+    entry = await load_entry(calendars={2026: _calendar_without_window(1002)})
+    assert entry.runtime_data.data.current_window.id == 1002
+
+
 async def test_auth_error_on_an_optional_fetch_is_not_reauth(hass, mock_ym, load_entry, freezer):
     mock_ym.get(url("/v1/journal/entry/activity"), status=403, repeat=True)
     entry = await load_entry(seed={"calendar:2026": fixture("calendar_2026")})

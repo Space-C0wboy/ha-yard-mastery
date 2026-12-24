@@ -343,14 +343,23 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
                 yield parsed
 
     def _windows(self) -> dict[int, Window]:
-        """Calendar windows from every stored year (one per id), overlaid with any stored bundle details."""
+        """Calendar windows from every stored year (one per id), overlaid with any stored bundle details.
+
+        A window its year's calendar no longer lists was replaced in the app: its stored details go too,
+        unless it is the current or next window."""
         latest = self.store.latest
         windows: dict[int, Window] = {}
-        for found, _, _ in self._calendars():
+        stored_years: set[int] = set()
+        for found, _, _ in self._calendars(stored_years):
             windows.update(found)
+        home = _dict(latest.get("home_bundle"))
+        keep = {*windows, home.get("bundleId"), home.get("nextBundleId")}
         detail_ids = {int(k[7:]) for k in latest if k.startswith("bundle:") and k[7:].isdigit()}
         for window_id in {*windows, *detail_ids}:
             details = _safe_window(latest.get(f"bundle:{window_id}"))
+            if details and window_id not in keep and details.start.year in stored_years:
+                self.store.drop(f"bundle:{window_id}")
+                continue
             base = windows.get(window_id)
             window = merge_window(base, details) if base and details else base or details
             if window is not None:

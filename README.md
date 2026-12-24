@@ -277,6 +277,8 @@ Yard Mastery can stop accepting an old app version. When it does, **app version 
 
 A failed request is retried at most hourly, and a poll never makes more than 10 requests.
 
+When Yard Mastery replaces a treatment window (for example after a new soil test) and drops the old one from your calendar, the old window leaves Home Assistant too. Your journal entries stay.
+
 ---
 
 ## Troubleshooting
