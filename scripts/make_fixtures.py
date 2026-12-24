@@ -8,7 +8,8 @@ write if a value it recognised, or an unexplained long number, survives.
 Not caught, so check by eye: personal values seen only under keys missing from FAKE
 (matched exactly, so "City" or "emailAddress" too), lowercase one-word values used as a
 key, values under 3 characters, ids under 5 digits, ids without digits, numbers split
-into parts, and ids seen only in the public catalog fields (PUBLIC_KEYS, PUBLIC_VALUE).
+into parts, reformatted copies (a phone number with other punctuation, part of a street,
+rounded coordinates), and ids seen only in the public catalog fields (PUBLIC_KEYS, PUBLIC_VALUE).
 Free-text fields (body/notes/description) are not scrubbed: eyeball them when regenerating.
 """
 
