@@ -174,7 +174,18 @@ class YmCalendar(YmEntity, CalendarEntity):
             raise HomeAssistantError(
                 "Yard Mastery reminders have no description, put the text in the title"
             )
-        if start and end and end > start + timedelta(days=1):
+        if event.get("location"):
+            raise HomeAssistantError("Yard Mastery reminders have no location")
+        if not (start and end):
+            return
+        next_day = start + timedelta(days=1)
+        ends = event["dtend"]
+        # A timed event may end at midnight, not later: comparing dates alone allows a second day.
+        if (
+            dt_util.as_local(ends) > dt_util.start_of_local_day(next_day)
+            if isinstance(ends, datetime)
+            else end > next_day
+        ):
             raise HomeAssistantError("Yard Mastery reminders are for a single day")
 
     async def async_create_event(self, **kwargs: Any) -> None:

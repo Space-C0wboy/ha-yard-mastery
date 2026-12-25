@@ -136,7 +136,7 @@ Changing an option reloads the integration.
 | Journal entry | What was applied (with amounts) or done, areas, soil temperature, notes (as plain text), photo count |
 | Reminder | Your reminder text |
 
-With **Allow changes** on, you can create, edit and delete **reminders** from the calendar. Program windows and journal entries can't be edited there — use the [actions](#actions). A reminder is a title on a single day: a description, a repeat or a later end date is refused with an error.
+With **Allow changes** on, you can create, edit and delete **reminders** from the calendar. Program windows and journal entries can't be edited there — use the [actions](#actions). A reminder is a title on a single day: a description, a location, a repeat or a later end date is refused with an error. Only the date is kept, so the time of a timed event is not saved.
 
 > [!WARNING]
 > Deleting a reminder **dismisses** it in Yard Mastery, and that can't be undone.

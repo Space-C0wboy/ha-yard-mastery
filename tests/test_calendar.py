@@ -132,6 +132,11 @@ async def test_writes_off_refuses_reminder_create(hass, load_entry):
         ({"rrule": "FREQ=WEEKLY"}, "cannot repeat"),
         ({"description": "back lawn"}, "no description"),
         ({"dtend": date(2026, 11, 3)}, "single day"),
+        ({"location": "shed"}, "no location"),
+        (
+            {"dtstart": datetime(2026, 10, 30, 10), "dtend": datetime(2026, 10, 31, 22)},
+            "single day",
+        ),
     ],
 )
 async def test_reminder_fields_that_would_be_dropped_are_refused(
@@ -145,6 +150,16 @@ async def test_reminder_fields_that_would_be_dropped_are_refused(
     with pytest.raises(HomeAssistantError, match=match):
         await entity.async_update_event("reminder-77", event)
     assert not sent(mock_ym, "POST", "/v1/reminder")
+
+
+async def test_timed_reminder_ending_at_midnight_keeps_its_date(hass, mock_ym, load_entry):
+    await load_entry(allow_writes=True)
+    mock_ym.post(url("/v1/reminder"), payload={"id": 78})
+    entity = hass.data["calendar"].get_entity(ENTITY)
+    await entity.async_create_event(
+        dtstart=datetime(2026, 10, 30, 23), dtend=datetime(2026, 10, 31), summary="Mow"
+    )
+    assert sent(mock_ym, "POST", "/v1/reminder")[0]["dueDate"] == "2026-10-30"
 
 
 async def test_window_event_edit_refused(hass, load_entry):
