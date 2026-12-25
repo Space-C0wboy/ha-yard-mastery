@@ -121,6 +121,10 @@ class YmStore:
                 before = prev_items.get(item.id)
                 if before is not None and before.status != item.status:
                     add("item_status", f"item:{item.id}", before.status, item.status)
+        for wid, prev in old.windows.items():
+            if wid not in new.windows:
+                dates = [prev.start.isoformat(), prev.end.isoformat()]
+                add("window_removed", f"window:{wid}", dates, None)
 
         for day, entry in new.journal.items():
             key = f"journal:{day.isoformat()}"
@@ -147,6 +151,10 @@ class YmStore:
                     [prev_rem.title, prev_rem.due.isoformat()],
                     [rem.title, rem.due.isoformat()],
                 )
+        # A reminder dismissed in the app leaves the calendar instead of coming back marked.
+        for rid, prev_rem in old.reminders.items():
+            if rid not in new.reminders and not prev_rem.dismissed:
+                add("reminder_removed", f"reminder:{rid}", prev_rem.title, None)
 
         for barcode, test in new.soil_tests.items():
             key = f"soil_test:{barcode}"
@@ -155,6 +163,9 @@ class YmStore:
                 add("soil_test_added", key, None, test.status)
             elif prev_test.status != test.status:
                 add("soil_test_status", key, prev_test.status, test.status)
+        for barcode, prev_test in old.soil_tests.items():
+            if barcode not in new.soil_tests:
+                add("soil_test_removed", f"soil_test:{barcode}", prev_test.status, None)
 
         if changes:
             self.history.extend(changes)

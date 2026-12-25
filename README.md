@@ -25,7 +25,7 @@ A [HACS](https://hacs.xyz/) custom integration for the [Yard Mastery](https://ya
 
 - **Your program on a calendar:** every treatment window (with each product's rate and the amount for your lawn), every journal entry, and your reminders — past and future.
 - **Sensors for the lawn:** soil temperature, the current and next window, progress, a "treatment due" flag, last application, applications and nitrogen this season, soil-test values and lawn areas.
-- **History, kept:** your whole history is imported on first setup. A built-in change log records *when* things changed ("when was that marked done?"), even though the app only shows the current state.
+- **History, kept:** your whole history is imported on first setup. A built-in change log records *when* things changed, including reminders, windows and soil tests that disappear ("when was that marked done?"), even though the app only shows the current state.
 - **Log from Home Assistant:** applications, activities (mow, edge, aerate…), photos, item status and reminders — from dashboards, automations or Assist.
 - **Safe by default:** writes are **off** until you turn them on. Nothing changes in Yard Mastery unless you (or an automation you wrote) call an action.
 - **Light on the API:** a normal poll makes at most 10 requests; slow-changing data refreshes every 6 hours.
