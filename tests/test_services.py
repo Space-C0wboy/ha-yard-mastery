@@ -557,12 +557,25 @@ async def test_set_item_status_partial_failure_records_what_went_through(hass, m
     await hass.async_block_till_done()
     message = str(err.value)
     assert "Changed before the failure: unskipped Dimension" in message
-    assert "Not changed: removed Flagship from the 2026-10-19 journal entry" in message
+    assert "may or may not have been made" in message and "rejected" not in message
+    assert "Unknown: removed Flagship from the 2026-10-19 journal entry" in message
+    assert message.endswith("Not changed: nothing")
     assert [e.data["message"] for e in events] == ["Home Assistant set Dimension to not done"]
     last = entry.runtime_data.store.history[-1]
     assert last["kind"] == "write_set_item_status"
     assert last["detail"]["items"] == [1011]
     assert sum("/v4/home/bundle" in c for c in requested(mock_ym)) == polls + 1
+
+
+async def test_write_without_an_answer_is_unknown_and_refreshes(hass, mock_ym, load_entry):
+    entry = await load_entry(allow_writes=True)
+    mock_ym.put(url("/v1/dlux/user-bundle-item/change-status"), exception=TimeoutError())
+    polls = sum("/v4/home/bundle" in c for c in requested(mock_ym))
+    with pytest.raises(HomeAssistantError, match="may or may not have been made"):
+        await _call(hass, "set_item_status", {"status": "skipped", "items": [1011]})
+    await hass.async_block_till_done()
+    assert sum("/v4/home/bundle" in c for c in requested(mock_ym)) == polls + 1
+    assert not [h for h in entry.runtime_data.store.history if h["kind"].startswith("write_")]
 
 
 async def test_set_item_status_not_done_on_two_journal_dates(hass, mock_ym, load_entry):

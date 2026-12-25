@@ -146,7 +146,7 @@ With **Allow changes** on, you can create, edit and delete **reminders** from th
 ## Actions
 
 > [!IMPORTANT]
-> With **Allow changes** off, every action except `refresh` and `import_history` fails with *"Changes to Yard Mastery are turned off in the integration's options"*. Every change is written to the logbook and the change log, then followed by a refresh. Actions that change the journal run one at a time, so several at once all keep their changes. All actions take an optional `config_entry_id` (only needed with several accounts) and return what they changed; photo links are left out, because they contain your user id.
+> With **Allow changes** off, every action except `refresh` and `import_history` fails with *"Changes to Yard Mastery are turned off in the integration's options"*. Every change is written to the logbook and the change log, then followed by a refresh. If Yard Mastery does not answer (a timeout or server error), the action fails saying the change may or may not have been made, and still refreshes: check before trying again. Actions that change the journal run one at a time, so several at once all keep their changes. All actions take an optional `config_entry_id` (only needed with several accounts) and return what they changed; photo links are left out, because they contain your user id.
 
 | Action | What it does |
 |--------|--------------|
@@ -188,7 +188,7 @@ In the app an item is **done** because a journal entry has an application linked
 - Two items for the same product in one `done` call share one application on the entry, at the amount of the last of them.
 - `done` defaults to today, even for a past window (the app uses an expired window's end date) — pass `date` to log it on another day.
 - `not_done` also removes the notes the app writes when an item is ticked (*Completed …* / *Completing … - …*), as the app does.
-- If a change is made of several steps (unskipping, then one journal entry per date) and one fails, the steps already made are kept, logged and recorded, and the error says which went through.
+- If a change is made of several steps (unskipping, then one journal entry per date) and one fails, the steps already made are kept, logged and recorded, and the error says which went through, which were not made and, when Yard Mastery did not answer, which one is unknown.
 - `date` and `amount` are only for `done`. The response lists what happened to each item.
 
 ### Example: log what you spread today
