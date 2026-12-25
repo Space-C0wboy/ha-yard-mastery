@@ -35,11 +35,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: YmConfigEntry) -> bool:
     # A setup retry reuses the client, so the re-login cooldown and cap carry over.
+    # A token it does not hold was stored by reauth: start over with that one.
     pending = hass.data.setdefault(DOMAIN, {})
     password = entry.data[CONF_PASSWORD]
     app_version = entry.options.get(CONF_APP_VERSION, DEFAULT_APP_VERSION)
     settings, client = pending.get(entry.entry_id, (None, None))
-    if settings != (password, app_version):
+    if settings != (password, app_version) or client.token != entry.data.get(CONF_TOKEN):
         client = YardMasteryClient(
             async_get_clientsession(hass),
             entry.data[CONF_EMAIL],

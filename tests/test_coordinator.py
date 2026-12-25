@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from aioresponses import CallbackResult
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
@@ -190,6 +191,44 @@ async def test_rejected_token_retries_setup_without_reauth_or_relogin(hass, mock
     assert entry.state.name == "SETUP_RETRY"
     assert not hass.config_entries.flow.async_progress()
     assert _count(requested(mock_ym), "/login") == 1
+
+
+async def test_third_refused_poll_starts_reauth_although_version_check_works(
+    hass, mock_ym, load_entry, freezer
+):
+    entry = await load_entry()
+    mock_ym.clear()
+    mock_ym.get(url("/v4/home/soil-temp"), status=401, repeat=True)
+    mock_reads(mock_ym)
+    mock_ym.post(url("/login"), payload=fixture("login"), repeat=True)
+    mock_ym.requests.clear()
+    for poll in range(1, 5):
+        freezer.tick(timedelta(minutes=31))
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert bool(hass.config_entries.flow.async_progress()) is (poll >= 3)
+    assert _count(requested(mock_ym), "/login") == 3
+
+
+async def test_new_token_after_capped_setup_loads_with_same_password(
+    hass, mock_ym, load_entry, freezer
+):
+    def only_the_new_token(url_, **kwargs):
+        ok = kwargs["headers"].get("Authorization") == "from-reauth"
+        return CallbackResult(status=200 if ok else 401, payload=fixture("soil_temp"))
+
+    mock_ym.get(url("/v4/home/soil-temp"), callback=only_the_new_token, repeat=True)
+    # Already imported, so soil temperature is the first call of each setup.
+    entry = await load_entry(seed={"calendar:2026": fixture("calendar_2026")})
+    for _ in range(2):
+        freezer.tick(timedelta(minutes=31))
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state.name == "SETUP_ERROR"
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "token": "from-reauth"})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state.name == "LOADED"
 
 
 async def test_slow_tier_failure_keeps_poll_alive_and_retries(mock_ym, load_entry, freezer):
