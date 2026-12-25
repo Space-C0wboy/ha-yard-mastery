@@ -133,7 +133,7 @@ Changing an option reloads the integration.
 | Event | Shows |
 |-------|-------|
 | Program window | Each product's rate per 1,000 sq ft, the amount for your lawn, and whether it's done |
-| Journal entry | What was applied (with amounts) or done, areas, soil temperature, notes, photo count |
+| Journal entry | What was applied (with amounts) or done, areas, soil temperature, notes (as plain text), photo count |
 | Reminder | Your reminder text |
 
 With **Allow changes** on, you can create, edit and delete **reminders** from the calendar. Program windows and journal entries can't be edited there — use the [actions](#actions). A reminder is a title on a single day: a description, a repeat or a later end date is refused with an error.

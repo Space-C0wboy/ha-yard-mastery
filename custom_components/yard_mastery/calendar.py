@@ -14,7 +14,13 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_ALLOW_WRITES
 from .coordinator import YmConfigEntry, YmCoordinator
 from .entity import YmEntity
-from .models import JournalEntry, Window, lawn_square_feet, whole_lawn_amount
+from .models import (
+    JournalEntry,
+    Window,
+    lawn_square_feet,
+    plain_text,
+    whole_lawn_amount,
+)
 from .writes import reminder_create, reminder_dismiss, reminder_update
 
 PARALLEL_UPDATES = 0
@@ -71,8 +77,8 @@ def _journal_event(entry: JournalEntry, units: dict[int, str]) -> CalendarEvent:
         lines.append("Areas: " + ", ".join(entry.segments))
     if entry.soil_temp is not None:
         lines.append(f"Soil temperature: {_number(entry.soil_temp)}°{entry.temp_unit or ''}")
-    if entry.body:
-        lines.append(entry.body)
+    if entry.body and (note := plain_text(entry.body)):
+        lines.append(note)
     if entry.photo_count:
         lines.append(f"Photos: {entry.photo_count}")
     return CalendarEvent(

@@ -7,6 +7,9 @@ from homeassistant.components.calendar import CalendarEntityFeature
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 
+from custom_components.yard_mastery.calendar import _journal_event
+from custom_components.yard_mastery.models import parse_journal_entry
+
 from .common import fixture, url
 from .test_services import sent
 
@@ -49,6 +52,14 @@ async def test_journal_summary_10_19(hass, load_entry):
     assert "Flagship: 2.8 lb" in event.description
     assert "/1,000" not in event.description
     assert "Soil temperature: 62°F" in event.description
+
+
+def test_journal_notes_are_plain_text():
+    body = "<p>Watered <b>in</b>.</p><p></p><br>Hot &amp; dry&nbsp;&lt;front&gt;"
+    entry = parse_journal_entry({"entryDate": "2026-10-19", "body": body})
+    assert _journal_event(entry, {}).description == "Watered in.\nHot & dry <front>"
+    empty = parse_journal_entry({"entryDate": "2026-10-19", "body": "<p><br></p>"})
+    assert _journal_event(empty, {}).description is None
 
 
 async def test_current_window_is_the_event(hass, load_entry):
