@@ -337,7 +337,9 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
 
     def _calendars(self, parsed_years: set[int] | None = None):
         """Parsed stored calendars; the years that parsed are added to `parsed_years`."""
-        for key in sorted(self.store.latest):
+        # This year's goes last: it is polled most often, and a window can also be in another year's.
+        current = f"calendar:{dt_util.now().year}"
+        for key in sorted(self.store.latest, key=lambda k: (k == current, k)):
             if key.startswith("calendar:"):
                 try:
                     parsed = parse_calendar(self.store.latest[key])

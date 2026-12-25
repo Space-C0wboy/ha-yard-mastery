@@ -233,6 +233,18 @@ async def test_fresh_calendar_status_beats_stale_cached_details(load_entry):
     assert [c["new"] for c in _item_changes(entry)] == ["COMPLETED"]
 
 
+async def test_this_years_status_beats_next_years_copy_of_a_window(load_entry):
+    next_year = _calendar_with_status(1015, 1012, "CREATED")
+    days = [d for y in next_year["years"] for d in y["days"]]
+    shared = next(d["bundle"] for d in days if (d.get("bundle") or {}).get("id") == 1015)
+    next_year["years"] = [{"year": 2027, "days": [{"date": "2027-01-02", "bundle": shared}]}]
+    entry = await load_entry(
+        calendars={2026: _calendar_with_status(1015, 1012, "COMPLETED"), 2027: next_year}
+    )
+    item = next(i for i in entry.runtime_data.data.snapshot.windows[1015].items if i.id == 1012)
+    assert item.status == "COMPLETED"
+
+
 async def test_partial_import_resumes_and_completes(hass, mock_ym, load_entry, freezer):
     mock_ym.get(re.compile(r".*/v3/journal/entry\?.*date=2026-10-08.*"), status=503)
     entry = await load_entry()
