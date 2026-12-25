@@ -1,8 +1,10 @@
 """Tests for the Yard Mastery actions: write gate, journal writes, item status, photos, reminders."""
 
+import asyncio
 import copy
 import re
 from datetime import date
+from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
@@ -148,6 +150,35 @@ async def test_log_application_merges_existing_entry(hass, mock_ym, load_entry):
         c.startswith("GET /v3/journal/entry?") and "date=2026-10-19" in c
         for c in requested(mock_ym)
     )
+
+
+@pytest.mark.parametrize("data", [{"products": [{"product": "Flagship"}]}, {}])
+async def test_log_application_without_amount_keeps_the_recorded_one(
+    hass, mock_ym, load_entry, data
+):
+    # The recommended totals are 2.68, 2.68 and 8.04; what the person recorded wins, named or by window.
+    existing = _entry_10_19()
+    recorded = {a["product"]["name"]: a["appliedRate"] for a in existing["productApplications"]}
+    assert recorded["Flagship"] == 2.8
+    created = _all_created()
+    created["overrides"]["/v3/journal/entry"] = existing
+    await load_entry(allow_writes=True, **created)
+    mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
+    await _call(hass, "log_application", data)
+    (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
+    assert {a["product"]["name"]: a["appliedRate"] for a in body["productApplications"]} == recorded
+
+
+async def test_log_application_fills_in_a_missing_recorded_amount(hass, mock_ym, load_entry):
+    existing = _entry_10_19()
+    for app in existing["productApplications"]:
+        app["appliedRate"] = None
+    await load_entry(allow_writes=True, overrides={"/v3/journal/entry": existing})
+    mock_ym.post(url("/v2/journal/entry"), payload=SAVED)
+    await _call(hass, "log_application", {"products": [{"product": "Flagship"}]})
+    (body,) = sent(mock_ym, "POST", "/v2/journal/entry")
+    rates = {a["product"]["name"]: a["appliedRate"] for a in body["productApplications"]}
+    assert rates["Flagship"] == 2.68
 
 
 def _item_state(bundle_id: int, fixture_name: str, **changes) -> dict:
@@ -526,12 +557,25 @@ async def test_set_item_status_partial_failure_records_what_went_through(hass, m
     await hass.async_block_till_done()
     message = str(err.value)
     assert "Changed before the failure: unskipped Dimension" in message
-    assert "Not changed: removed Flagship from the 2026-10-19 journal entry" in message
+    assert "may or may not have been made" in message and "rejected" not in message
+    assert "Unknown: removed Flagship from the 2026-10-19 journal entry" in message
+    assert message.endswith("Not changed: nothing")
     assert [e.data["message"] for e in events] == ["Home Assistant set Dimension to not done"]
     last = entry.runtime_data.store.history[-1]
     assert last["kind"] == "write_set_item_status"
     assert last["detail"]["items"] == [1011]
     assert sum("/v4/home/bundle" in c for c in requested(mock_ym)) == polls + 1
+
+
+async def test_write_without_an_answer_is_unknown_and_refreshes(hass, mock_ym, load_entry):
+    entry = await load_entry(allow_writes=True)
+    mock_ym.put(url("/v1/dlux/user-bundle-item/change-status"), exception=TimeoutError())
+    polls = sum("/v4/home/bundle" in c for c in requested(mock_ym))
+    with pytest.raises(HomeAssistantError, match="may or may not have been made"):
+        await _call(hass, "set_item_status", {"status": "skipped", "items": [1011]})
+    await hass.async_block_till_done()
+    assert sum("/v4/home/bundle" in c for c in requested(mock_ym)) == polls + 1
+    assert not [h for h in entry.runtime_data.store.history if h["kind"].startswith("write_")]
 
 
 async def test_set_item_status_not_done_on_two_journal_dates(hass, mock_ym, load_entry):
@@ -890,8 +934,6 @@ async def test_log_application_soil_temp_unit_from_payload(hass, mock_ym, load_e
 
 
 async def test_write_auth_failure_is_an_error_and_starts_reauth(hass, mock_ym, load_entry):
-    from unittest.mock import patch
-
     from homeassistant.exceptions import HomeAssistantError
 
     from custom_components.yard_mastery.api import YardMasteryClient, YmAuthError
@@ -926,3 +968,51 @@ async def test_responses_leave_out_photo_links(hass, mock_ym, load_entry):
     expected = {**SAVED, "attachments": [{"id": 7}]}
     assert await _call(hass, "add_photo", {"file": path}) == expected
     assert await _call(hass, "log_activity", {"activities": ["mow"]}) == expected
+
+
+async def test_simultaneous_journal_writes_keep_every_change(hass, mock_ym, load_entry):
+    # Each save posts the whole entry back, so overlapping actions must not start from the same copy.
+    entry = await load_entry(allow_writes=True)
+    www = hass.config.path("www")
+    hass.config.allowlist_external_dirs.add(www)
+    path = await hass.async_add_executor_job(_write_photo, www)
+    saved = {**_entry_10_19(), "attachments": [], "activities": []}
+
+    async def other_actions_run():
+        for _ in range(50):  # the clock is frozen, so a timed sleep would never end
+            await asyncio.sleep(0)
+
+    async def get(day):
+        found = copy.deepcopy(saved)
+        await other_actions_run()
+        return found
+
+    async def post(body):
+        await other_actions_run()
+        saved.update(copy.deepcopy(body))
+        return SAVED
+
+    async def add_photo(day, image, filename):
+        await other_actions_run()
+        saved["attachments"].append({"id": 7})
+        return SAVED
+
+    client = entry.runtime_data.client
+    with (
+        patch.object(client, "journal_entry", get),
+        patch.object(client, "save_journal_entry", post),
+        patch.object(client, "add_journal_photo", add_photo),
+    ):
+        await asyncio.gather(
+            _call(hass, "log_activity", {"activities": ["mow"]}),
+            _call(hass, "set_item_status", {"status": "not_done", "items": [1008]}),
+            _call(hass, "log_application", {"products": [{"product": "Dimension", "amount": 1}]}),
+            _call(hass, "add_photo", {"file": path}),
+        )
+    assert [a["name"] for a in saved["activities"]] == ["Mow"]
+    assert {a["product"]["name"] for a in saved["productApplications"]} == {
+        "Compaction Cure",
+        "Prodiamine",
+        "Dimension",
+    }
+    assert saved["attachments"] == [{"id": 7}]

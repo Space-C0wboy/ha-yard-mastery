@@ -35,9 +35,13 @@ class YmConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_options_flow(config_entry: ConfigEntry) -> YmOptionsFlow:
         return YmOptionsFlow()
 
-    async def _sign_in(self, email: str, password: str) -> tuple[dict[str, Any], str]:
+    async def _sign_in(
+        self, email: str, password: str, app_version: str
+    ) -> tuple[dict[str, Any], str]:
         """Log in and return (entry data, user guid). Raises YmError."""
-        client = YardMasteryClient(async_get_clientsession(self.hass), email, password)
+        client = YardMasteryClient(
+            async_get_clientsession(self.hass), email, password, app_version=app_version
+        )
         await client.login()
         status = await client.user_status()
         guid = status["user"]["guid"]
@@ -54,8 +58,11 @@ class YmConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
+            app_version = user_input.get(CONF_APP_VERSION) or DEFAULT_APP_VERSION
             try:
-                data, guid = await self._sign_in(user_input[CONF_EMAIL], user_input[CONF_PASSWORD])
+                data, guid = await self._sign_in(
+                    user_input[CONF_EMAIL], user_input[CONF_PASSWORD], app_version
+                )
             except YmAuthError:
                 errors["base"] = "invalid_auth"
             except (YmError, KeyError, TypeError):
@@ -63,13 +70,21 @@ class YmConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 await self.async_set_unique_id(guid)
                 self._abort_if_unique_id_configured()
-                return self.async_create_entry(title="Yard Mastery", data=data)
+                # The default is not stored, so a later release can raise it.
+                options = (
+                    {CONF_APP_VERSION: app_version} if app_version != DEFAULT_APP_VERSION else {}
+                )
+                return self.async_create_entry(title="Yard Mastery", data=data, options=options)
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_EMAIL, default=(user_input or {}).get(CONF_EMAIL, "")): str,
                     vol.Required(CONF_PASSWORD): str,
+                    vol.Optional(
+                        CONF_APP_VERSION,
+                        description={"suggested_value": (user_input or {}).get(CONF_APP_VERSION)},
+                    ): str,
                 }
             ),
             errors=errors,
@@ -85,7 +100,11 @@ class YmConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                data, guid = await self._sign_in(entry.data[CONF_EMAIL], user_input[CONF_PASSWORD])
+                data, guid = await self._sign_in(
+                    entry.data[CONF_EMAIL],
+                    user_input[CONF_PASSWORD],
+                    entry.options.get(CONF_APP_VERSION, DEFAULT_APP_VERSION),
+                )
             except YmAuthError:
                 errors["base"] = "invalid_auth"
             except (YmError, KeyError, TypeError):

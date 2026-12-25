@@ -25,7 +25,7 @@ A [HACS](https://hacs.xyz/) custom integration for the [Yard Mastery](https://ya
 
 - **Your program on a calendar:** every treatment window (with each product's rate and the amount for your lawn), every journal entry, and your reminders — past and future.
 - **Sensors for the lawn:** soil temperature, the current and next window, progress, a "treatment due" flag, last application, applications and nitrogen this season, soil-test values and lawn areas.
-- **History, kept:** your whole history is imported on first setup. A built-in change log records *when* things changed ("when was that marked done?"), even though the app only shows the current state.
+- **History, kept:** your whole history is imported on first setup. A built-in change log records *when* things changed, including reminders, windows and soil tests that disappear ("when was that marked done?"), even though the app only shows the current state.
 - **Log from Home Assistant:** applications, activities (mow, edge, aerate…), photos, item status and reminders — from dashboards, automations or Assist.
 - **Safe by default:** writes are **off** until you turn them on. Nothing changes in Yard Mastery unless you (or an automation you wrote) call an action.
 - **Light on the API:** a normal poll makes at most 10 requests; slow-changing data refreshes every 6 hours.
@@ -78,7 +78,7 @@ One device, **Yard Mastery**, with the program type as its model.
 **Diagnostic entities:** one sensor per measured soil-test value (pH, N, P, K and organic matter are enabled; the rest are disabled by default); each carries `optimal` and `status` (`low` / `optimal` / `high`), one per lawn area (square feet), Dug AI turns, last sync, and **app version valid**.
 
 > [!NOTE]
-> **Nitrogen** only counts granular products (rates by weight). Liquid products are rated by volume and the app gives no density, so they are listed under the `not_counted` attribute instead of guessed.
+> **Nitrogen** is worked out over the lawn size each entry was logged with. It only counts granular products (rates by weight). Liquid products are rated by volume and the app gives no density, so they are listed under the `not_counted` attribute instead of guessed.
 
 > [!TIP]
 > Big or private data — lawn polygons, the whole calendar, image carousels, the full lab report — is kept in Home Assistant's storage, not in entity attributes, so your database stays small. Download diagnostics to see it.
@@ -107,7 +107,7 @@ One device, **Yard Mastery**, with the program type as its model.
 
 1. Go to **Settings → Devices & services → Add integration**
 2. Search for **Yard Mastery**
-3. Sign in with your Yard Mastery email and password
+3. Sign in with your Yard Mastery email and password. Leave **App version to report** empty unless Yard Mastery has retired the built-in version
 
 > [!IMPORTANT]
 > The first setup imports your history — every past year of your calendar, each journal entry and the details of every window. On an account with years of data this can take a while. Later polls are small.
@@ -120,7 +120,7 @@ One device, **Yard Mastery**, with the program type as its model.
 |--------|---------|--------------|
 | Allow changes to Yard Mastery | **Off** | Lets the actions, and reminder edits in the calendar, change your Yard Mastery data. Off means Home Assistant only reads. |
 | App version to report | `4.00.05` | Sent with every request. See [If Yard Mastery retires the app version](#if-yard-mastery-retires-the-app-version). |
-| Update interval (minutes) | `30` | 15 to 1440. Soil tests, lawn areas and next year's calendar refresh every 6 hours; reference lists daily. |
+| Update interval (minutes) | `30` | 15 to 1440. Soil tests, lawn areas and last and next year's calendars refresh every 6 hours; reference lists daily. |
 
 Changing an option reloads the integration.
 
@@ -133,10 +133,10 @@ Changing an option reloads the integration.
 | Event | Shows |
 |-------|-------|
 | Program window | Each product's rate per 1,000 sq ft, the amount for your lawn, and whether it's done |
-| Journal entry | What was applied (with amounts) or done, areas, soil temperature, notes, photo count |
+| Journal entry | What was applied (with amounts) or done, areas, soil temperature, notes (as plain text), photo count |
 | Reminder | Your reminder text |
 
-With **Allow changes** on, you can create, edit and delete **reminders** from the calendar. Program windows and journal entries can't be edited there — use the [actions](#actions).
+With **Allow changes** on, you can create, edit and delete **reminders** from the calendar. Program windows and journal entries can't be edited there — use the [actions](#actions). A reminder is a title on a single day: a description, a location, a repeat or a later end date is refused with an error. Only the date is kept, so the time of a timed event is not saved.
 
 > [!WARNING]
 > Deleting a reminder **dismisses** it in Yard Mastery, and that can't be undone.
@@ -146,7 +146,7 @@ With **Allow changes** on, you can create, edit and delete **reminders** from th
 ## Actions
 
 > [!IMPORTANT]
-> With **Allow changes** off, every action except `refresh` and `import_history` fails with *"Changes to Yard Mastery are turned off in the integration's options"*. Every change is written to the logbook and the change log, then followed by a refresh. All actions take an optional `config_entry_id` (only needed with several accounts) and return what they changed; photo links are left out, because they contain your user id.
+> With **Allow changes** off, every action except `refresh` and `import_history` fails with *"Changes to Yard Mastery are turned off in the integration's options"*. Every change is written to the logbook and the change log, then followed by a refresh. If Yard Mastery does not answer (a timeout or server error), the action fails saying the change may or may not have been made, and still refreshes: check before trying again. Actions that change the journal run one at a time, so several at once all keep their changes. All actions take an optional `config_entry_id` (only needed with several accounts) and return what they changed; photo links are left out, because they contain your user id.
 
 | Action | What it does |
 |--------|--------------|
@@ -163,6 +163,7 @@ With **Allow changes** on, you can create, edit and delete **reminders** from th
 - `products` is a list of `product` (name or id) and optional `amount`.
 - `amount` is the **total amount applied over your whole lawn** — the same number the app records, not a per-1,000 sq ft rate.
 - Leave `amount` out and the recommended total is used: rate × lawn size ÷ coverage. The lawn size is the one the app measured for your yard.
+- If that day's entry already has the product, leaving `amount` out keeps the amount recorded there. Give `amount` to change it.
 - Optional: `areas` (lawn area names), `notes`, `soil_temp` (defaults to today's ZIP soil temperature).
 
 > [!WARNING]
@@ -187,7 +188,7 @@ In the app an item is **done** because a journal entry has an application linked
 - Two items for the same product in one `done` call share one application on the entry, at the amount of the last of them.
 - `done` defaults to today, even for a past window (the app uses an expired window's end date) — pass `date` to log it on another day.
 - `not_done` also removes the notes the app writes when an item is ticked (*Completed …* / *Completing … - …*), as the app does.
-- If a change is made of several steps (unskipping, then one journal entry per date) and one fails, the steps already made are kept, logged and recorded, and the error says which went through.
+- If a change is made of several steps (unskipping, then one journal entry per date) and one fails, the steps already made are kept, logged and recorded, and the error says which went through, which were not made and, when Yard Mastery did not answer, which one is unknown.
 - `date` and `amount` are only for `done`. The response lists what happened to each item.
 
 ### Example: log what you spread today
@@ -271,11 +272,13 @@ Yard Mastery can stop accepting an old app version. When it does, **app version 
 | What | How often |
 |------|-----------|
 | Soil temperature, current/next window, this year's calendar, account status | Every poll (default 30 min) |
-| Lawn areas, soil tests and reports, next year's calendar, missing window details | Every 6 hours |
+| Lawn areas, soil tests and reports, last and next year's calendars, missing window details | Every 6 hours |
 | Activity and program reference lists, app version check | Daily |
 | Full history import | First setup, or `yard_mastery.import_history` |
 
 A failed request is retried at most hourly, and a poll never makes more than 10 requests.
+
+When Yard Mastery replaces a treatment window (for example after a new soil test) and drops the old one from your calendar, the old window leaves Home Assistant too. Your journal entries stay.
 
 ---
 
@@ -283,7 +286,7 @@ A failed request is retried at most hourly, and a poll never makes more than 10 
 
 | Problem | What to do |
 |---------|------------|
-| Reauth prompt | Your password changed, or sign-in failed repeatedly. Enter the current password. Home Assistant never retries in a loop (at most one re-login per 15 minutes). |
+| Reauth prompt | Your password changed, or sign-in failed repeatedly (three re-logins in a row; one rejected request only fails that poll or action). Enter the current password. Home Assistant never retries in a loop (at most one re-login per 15 minutes). |
 | Data looks stale | Call `yard_mastery.refresh`, or check the **last sync** sensor and its `last_error` attribute. |
 | Actions fail with "turned off" | Turn on **Allow changes to Yard Mastery** in the options. |
 | Repair issue about the app version | See [If Yard Mastery retires the app version](#if-yard-mastery-retires-the-app-version). |

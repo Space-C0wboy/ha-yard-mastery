@@ -13,7 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 
-from .api import YmAuthError, YmError
+from .api import YmAuthError, YmConnectionError, YmError
 from .const import CONF_ALLOW_WRITES, DOMAIN, WRITES_OFF_MESSAGE
 from .models import Window, WindowItem
 
@@ -36,6 +36,11 @@ _MESSAGES: dict[str, str | Callable[[dict], str]] = {
     "dismiss_reminder": "dismissed reminder {reminder_id}",
 }
 _TAGS = re.compile(r"<[^>]*>")
+# A timeout or 5xx can come after the server saved the change.
+_UNKNOWN = (
+    "Yard Mastery did not answer, so the change may or may not have been made."
+    " Check before trying again"
+)
 
 
 def ensure_writes_allowed(entry: ConfigEntry) -> None:
@@ -68,11 +73,27 @@ async def run_write(
         result = await call()
     except YmAuthError as err:
         raise _reauth(coordinator, err) from err
+    except YmConnectionError as err:
+        _refetch_year(coordinator, detail)
+        await coordinator.request_refresh_full()
+        raise HomeAssistantError(f"{_UNKNOWN}: {err}") from err
     except YmError as err:
         raise HomeAssistantError(f"Yard Mastery rejected the change: {err}") from err
     _record(coordinator, kind, detail)
     await coordinator.request_refresh_full()
     return result
+
+
+async def run_journal_write(
+    coordinator: YmCoordinator, kind: str, detail: dict, call: Callable[[], Awaitable[Any]]
+) -> Any:
+    """run_write for a call that changes a journal entry: one at a time, so none overwrites another."""
+
+    async def locked() -> Any:
+        async with coordinator.journal_lock:
+            return await call()
+
+    return await run_write(coordinator, kind, detail, locked)
 
 
 def _record(coordinator: YmCoordinator, kind: str, detail: dict) -> None:
@@ -81,6 +102,12 @@ def _record(coordinator: YmCoordinator, kind: str, detail: dict) -> None:
         {"name": "Yard Mastery", "message": _message(kind, detail), "domain": DOMAIN},
     )
     coordinator.store.record_write(kind, detail)
+    _refetch_year(coordinator, detail)
+
+
+def _refetch_year(coordinator: YmCoordinator, detail: dict) -> None:
+    if detail.get("date"):
+        coordinator.written_years.add(date.fromisoformat(detail["date"]).year)
 
 
 async def run_write_steps(
@@ -89,7 +116,7 @@ async def run_write_steps(
     """Several writes for one action, in order, stopping at the first failure.
 
     Each step that went through is logged and recorded even when a later one fails, a refresh always follows,
-    and the error names what was changed and what was not. Each step's detail carries a `step` description.
+    and the error names what was changed, what was not and what is unknown. Each step's detail carries a `step` description.
     """
     ensure_writes_allowed(coordinator.config_entry)
     done: list[dict] = []
@@ -98,14 +125,19 @@ async def run_write_steps(
             try:
                 await call()
             except YmError as err:
+                first_left, unknown = index, ""
                 if isinstance(err, YmAuthError):
                     base = str(_reauth(coordinator, err))
+                elif isinstance(err, YmConnectionError):
+                    base = f"{_UNKNOWN}: {err}"
+                    _refetch_year(coordinator, detail)
+                    first_left, unknown = index + 1, f" Unknown: {detail['step']}."
                 else:
                     base = f"Yard Mastery rejected the change: {err}"
                 changed = "; ".join(d["step"] for d in done) or "nothing"
-                left = "; ".join(d["step"] for d, _ in steps[index:])
+                left = "; ".join(d["step"] for d, _ in steps[first_left:]) or "nothing"
                 raise HomeAssistantError(
-                    f"{base}. Changed before the failure: {changed}. Not changed: {left}"
+                    f"{base}. Changed before the failure: {changed}.{unknown} Not changed: {left}"
                 ) from err
             done.append(detail)
     finally:

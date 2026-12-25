@@ -151,8 +151,10 @@ def test_make_fixtures_writes_nothing_when_unsure(tmp_path, extra):
         ({"lat": [12.34]}, 0.0),
         ({"latLngPoints": [[12.34, 56.78]]}, "[]"),
         ({"city": None}, None),
+        ({"field_date": "2026-01-02T03:04:05.67"}, "2026-10-06T12:00:00"),
+        ({"lab_date": "2026-01-02T03:04:05.678"}, "2026-10-06T12:00:00"),
     ],
-    ids=["list", "email-list", "object", "number-list", "points", "null"],
+    ids=["list", "email-list", "object", "number-list", "points", "null", "field-date", "lab-date"],
 )
 def test_make_fixtures_fakes_personal_values_of_any_type(tmp_path, extra, fake):
     code, out = _make(tmp_path / "a", lambda bodies: bodies["cal2025"].update(extra))

@@ -6,7 +6,11 @@
         "description": "Use the email and password of your Yard Mastery account. This is an unofficial integration.",
         "data": {
           "email": "Email",
-          "password": "Password"
+          "password": "Password",
+          "app_version": "App version to report"
+        },
+        "data_description": {
+          "app_version": "Leave empty unless Yard Mastery has retired the built-in version."
         }
       },
       "reauth_confirm": {
@@ -119,7 +123,7 @@
         },
         "products": {
           "name": "Products",
-          "description": "List of products, each with `product` (name or id) and optional `amount`:, and the total amount you spread over the lawn (as the app records it). Without amount, the recommended rate times your lawn size is used."
+          "description": "List of products, each with `product` (name or id) and optional `amount`:, and the total amount you spread over the lawn (as the app records it). Without amount, a product already logged that day keeps its amount; otherwise the recommended rate times your lawn size is used."
         },
         "window": {
           "name": "Window",

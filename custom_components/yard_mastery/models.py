@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 from collections.abc import Iterable
@@ -232,6 +233,13 @@ def _activity_name(raw: Any) -> str:
     return "" if raw is None else str(raw)
 
 
+def plain_text(value: str) -> str:
+    """The app's HTML as readable text, one line per paragraph or break."""
+    text = re.sub(r"<br\s*/?>|</(?:p|div|li|h[1-6])>", "\n", value)
+    text = html.unescape(re.sub(r"<[^<>]*>", "", text)).replace("\xa0", " ")
+    return "\n".join(line.strip() for line in text.split("\n") if line.strip())
+
+
 def parse_journal_entry(raw: dict) -> JournalEntry:
     """Parse a journal entry. Raises ValueError when the date is unusable."""
     day = _date(raw.get("entryDate"))
@@ -271,7 +279,7 @@ def _parse_reminder(raw: dict, fallback_day: date | None) -> Reminder:
         raise ValueError("reminder without id/date")
     title = raw.get("name") or raw.get("title")
     if not title and isinstance(raw.get("detail"), str):
-        title = " ".join(re.sub(r"<[^>]+>", " ", raw["detail"]).split())
+        title = " ".join(plain_text(raw["detail"]).split())
     return Reminder(
         id=raw["id"],
         due=due,

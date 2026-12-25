@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+# Accepted risk: the pins below fix the action files only. Both actions run container images by a tag
+# that can move (ghcr.io/home-assistant/hassfest, ghcr.io/hacs/action:main), so that the checks stay
+# current. Keep these jobs without secrets and with a read-only token.
 jobs:
   hassfest:
     runs-on: ubuntu-latest

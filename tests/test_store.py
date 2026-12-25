@@ -4,7 +4,7 @@ import copy
 from dataclasses import replace
 from datetime import date
 
-from custom_components.yard_mastery.models import SoilTest, parse_calendar
+from custom_components.yard_mastery.models import Reminder, SoilTest, parse_calendar
 from custom_components.yard_mastery.store import YmSnapshot, YmStore
 
 from .common import fixture
@@ -72,6 +72,23 @@ async def test_soil_test_added_and_status(hass):
     done = replace(with_test, soil_tests={"B1": replace(test, status="Complete")})
     item = store.record_changes(with_test, done)[0]
     assert (item["kind"], item["old"], item["new"]) == ("soil_test_status", "Received", "Complete")
+
+
+async def test_vanished_reminders_windows_and_soil_tests_are_recorded(hass):
+    base = _snapshot()
+    store = YmStore(hass, "e1")
+    rem = Reminder(77, date(2026, 10, 20), "Water", False, {})
+    test = SoilTest("B1", "Received", None, None, False, {}, (), {})
+    old = replace(base, reminders={77: rem}, soil_tests={"B1": test})
+    wid = next(iter(base.windows))
+    windows = {k: v for k, v in base.windows.items() if k != wid}
+    new = replace(base, windows=windows, reminders={}, soil_tests={})
+    changes = store.record_changes(old, new)
+    assert [(c["kind"], c["key"]) for c in changes] == [
+        ("window_removed", f"window:{wid}"),
+        ("reminder_removed", "reminder:77"),
+        ("soil_test_removed", "soil_test:B1"),
+    ]
 
 
 async def test_record_write_tagged_home_assistant(hass):

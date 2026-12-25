@@ -26,7 +26,8 @@ Every request (verified):
   integration re-logs in when its token is 27 days old, or when any call returns 401/403, then retries once.
 - Concurrent sessions are fine (verified): logging in from Home Assistant does not sign the phone app out.
 - Lockout protection: at most one re-login per 15 minutes, and three consecutive re-logins that still end in 401
-  stop polling and start the Home Assistant reauth flow.
+  stop polling and start the Home Assistant reauth flow. Until then a rejected token only fails that poll or action,
+  and polling goes on.
 - `GET /v1/system/version/validate` returns `{isValid, version}` (verified). Yard Mastery can retire app versions;
   see "How to re-read a new app version" below.
 

@@ -14,6 +14,7 @@ from custom_components.yard_mastery.api import (
     YmApiError,
     YmAuthError,
     YmConnectionError,
+    YmTokenError,
 )
 from custom_components.yard_mastery.const import MAX_RELOGINS, RELOGIN_COOLDOWN, TOKEN_MAX_AGE
 
@@ -108,7 +109,7 @@ async def test_relogin_cooldown_and_cap(mock_ym, session):
     mock_ym.get(url("/v2/yard"), status=403)
     assert await client.yard() == {"ok": True}
     clock.advance(timedelta(minutes=1))
-    with pytest.raises(YmAuthError):
+    with pytest.raises(YmTokenError):
         await client.yard()
     assert len(calls(mock_ym, "POST", "/login")) == 1
 
@@ -117,9 +118,9 @@ async def test_relogin_cooldown_and_cap(mock_ym, session):
     logins_before = len(calls(mock_ym, "POST", "/login"))
     mock_ym.get(url("/v2/yard"), status=401, repeat=True)
     mock_ym.post(url("/login"), payload=fixture("login"), repeat=True)
-    for _ in range(MAX_RELOGINS):
+    for attempt in range(1, MAX_RELOGINS + 1):
         clock.advance(RELOGIN_COOLDOWN + timedelta(minutes=1))
-        with pytest.raises(YmAuthError):
+        with pytest.raises(YmAuthError if attempt == MAX_RELOGINS else YmTokenError):
             await client.yard()
     assert len(calls(mock_ym, "POST", "/login")) - logins_before == MAX_RELOGINS
     # Capped: no further login even after the cooldown.

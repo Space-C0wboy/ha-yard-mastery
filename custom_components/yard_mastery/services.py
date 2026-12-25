@@ -34,6 +34,7 @@ from .writes import (
     resolve_items,
     resolve_product,
     resolve_window,
+    run_journal_write,
     run_write,
     run_write_steps,
     strip_auto_notes,
@@ -257,7 +258,7 @@ async def _save_journal(
         )
         return await coordinator.client.save_journal_entry(body)
 
-    return await run_write(coordinator, kind, detail, save)
+    return await run_journal_write(coordinator, kind, detail, save)
 
 
 # ---- handlers --------------------------------------------------------------
@@ -292,8 +293,17 @@ async def _log_application(coordinator: YmCoordinator, call: ServiceCall) -> Any
         ]
 
     def applications(lawn: float | None, existing: dict | None) -> list[dict]:
+        recorded = {
+            (a.get("product") or {}).get("id")
+            for a in (existing or {}).get("productApplications") or []
+            if isinstance(a, dict) and a.get("appliedRate") is not None
+        }
         built = []
         for product, amount, rate, coverage, ids in planned:
+            if amount is None and product.get("id") in recorded:
+                # Already on that day's entry: no appliedRate keeps the amount recorded there.
+                built.append({"appliedRate": None, "bundleItemIds": ids, "product": product})
+                continue
             if amount is None:
                 amount = total_amount(rate, coverage, lawn)
             if amount is None:
@@ -352,7 +362,8 @@ async def _set_item_status(coordinator: YmCoordinator, call: ServiceCall) -> Any
     if status == "skipped":
         return await _skip_items(coordinator, items)
     if status == "not_done":
-        return await _undo_items(coordinator, items)
+        async with coordinator.journal_lock:
+            return await _undo_items(coordinator, items)
     return await _complete_items(coordinator, call, items, amount)
 
 
@@ -437,6 +448,7 @@ async def _undo_items(coordinator: YmCoordinator, items: list[WindowItem]) -> di
         async def unlink(day: date = day, entry: dict = entry, empty: bool = empty) -> None:
             if empty:
                 await coordinator.client.delete_journal_entry(entry["id"])
+                coordinator.deleted_ids.add(entry["id"])
                 coordinator.store.drop(f"journal:{day.isoformat()}")
             else:
                 await coordinator.client.save_journal_entry(build_journal_entry(entry, day))
@@ -601,7 +613,7 @@ async def _add_photo(coordinator: YmCoordinator, call: ServiceCall) -> Any:
         image = (await async_get_image(hass, entity_id)).content
         filename, source = f"{object_id}.jpg", entity_id
     detail = {"date": day.isoformat(), "source": source}
-    return await run_write(
+    return await run_journal_write(
         coordinator,
         "add_photo",
         detail,
@@ -623,14 +635,16 @@ async def _delete_journal_entry(coordinator: YmCoordinator, call: ServiceCall) -
                 raise ServiceValidationError(f"There is no Yard Mastery journal entry on {day}")
             detail["entry_id"] = target
         result = await coordinator.client.delete_journal_entry(target)
+        coordinator.deleted_ids.add(target)
         gone = day or next(
             (d for d, e in coordinator.data.snapshot.journal.items() if e.id == target), None
         )
         if gone is not None:
             coordinator.store.drop(f"journal:{gone.isoformat()}")
+            detail["date"] = gone.isoformat()  # names the calendar year to refetch
         return result
 
-    return await run_write(coordinator, "delete_journal_entry", detail, delete)
+    return await run_journal_write(coordinator, "delete_journal_entry", detail, delete)
 
 
 async def _create_reminder(coordinator: YmCoordinator, call: ServiceCall) -> Any:
