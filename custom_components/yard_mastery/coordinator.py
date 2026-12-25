@@ -118,6 +118,7 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         # A save posts the whole day's entry back, so journal writes run one at a time.
         self.journal_lock = asyncio.Lock()
         self.force_slow = False
+        self.written_years: set[int] = set()  # calendars the next slow tier must refetch
         self._last_slow: datetime | None = None
         self._last_reference: datetime | None = None
         self._snapshot: YmSnapshot | None = None
@@ -242,7 +243,9 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
                 )
                 await self._fetch_optional(f"stilp:{barcode}", self.client.stilp_products, barcode)
         await self._fetch_optional("lawn_program_status", self.client.lawn_program_status)
-        await self._fetch_optional(f"calendar:{year + 1}", self.client.calendar_year, year + 1)
+        written, self.written_years = self.written_years, set()
+        for other in sorted({year - 1, year + 1, *written} - {year}):
+            await self._fetch_optional(f"calendar:{other}", self.client.calendar_year, other)
         for window in self._windows().values():
             if not window.has_details and f"bundle:{window.id}" not in self.store.latest:
                 await self._fetch_optional(

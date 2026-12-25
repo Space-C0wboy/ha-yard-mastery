@@ -639,6 +639,7 @@ async def _delete_journal_entry(coordinator: YmCoordinator, call: ServiceCall) -
         )
         if gone is not None:
             coordinator.store.drop(f"journal:{gone.isoformat()}")
+            detail["date"] = gone.isoformat()  # names the calendar year to refetch
         return result
 
     return await run_journal_write(coordinator, "delete_journal_entry", detail, delete)

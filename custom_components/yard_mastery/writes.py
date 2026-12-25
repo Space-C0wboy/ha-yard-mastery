@@ -93,6 +93,8 @@ def _record(coordinator: YmCoordinator, kind: str, detail: dict) -> None:
         {"name": "Yard Mastery", "message": _message(kind, detail), "domain": DOMAIN},
     )
     coordinator.store.record_write(kind, detail)
+    if detail.get("date"):
+        coordinator.written_years.add(date.fromisoformat(detail["date"]).year)
 
 
 async def run_write_steps(

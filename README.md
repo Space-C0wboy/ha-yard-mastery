@@ -120,7 +120,7 @@ One device, **Yard Mastery**, with the program type as its model.
 |--------|---------|--------------|
 | Allow changes to Yard Mastery | **Off** | Lets the actions, and reminder edits in the calendar, change your Yard Mastery data. Off means Home Assistant only reads. |
 | App version to report | `4.00.05` | Sent with every request. See [If Yard Mastery retires the app version](#if-yard-mastery-retires-the-app-version). |
-| Update interval (minutes) | `30` | 15 to 1440. Soil tests, lawn areas and next year's calendar refresh every 6 hours; reference lists daily. |
+| Update interval (minutes) | `30` | 15 to 1440. Soil tests, lawn areas and last and next year's calendars refresh every 6 hours; reference lists daily. |
 
 Changing an option reloads the integration.
 
@@ -272,7 +272,7 @@ Yard Mastery can stop accepting an old app version. When it does, **app version 
 | What | How often |
 |------|-----------|
 | Soil temperature, current/next window, this year's calendar, account status | Every poll (default 30 min) |
-| Lawn areas, soil tests and reports, next year's calendar, missing window details | Every 6 hours |
+| Lawn areas, soil tests and reports, last and next year's calendars, missing window details | Every 6 hours |
 | Activity and program reference lists, app version check | Daily |
 | Full history import | First setup, or `yard_mastery.import_history` |
 

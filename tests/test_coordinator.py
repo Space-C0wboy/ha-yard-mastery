@@ -3,13 +3,14 @@
 import copy
 import re
 from datetime import date, timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from custom_components.yard_mastery.api import YardMasteryClient, YmAuthError, YmConnectionError
 from custom_components.yard_mastery.const import DOMAIN
+from custom_components.yard_mastery.writes import run_write
 
 from .common import fixture, requested, url
 
@@ -28,6 +29,7 @@ SLOW = (
     "barcode=YM00001",
     "/v1/soil-test/stilp/products/YM00001",
     "/v1/lawn-program/status",
+    "startDate=2025-01-01",
     "startDate=2027-01-01",
 )
 REFERENCE = (
@@ -168,6 +170,15 @@ async def test_request_refresh_full_runs_slow_tier(hass, mock_ym, load_entry):
     await entry.runtime_data.request_refresh_full()
     await hass.async_block_till_done()
     assert _count(requested(mock_ym), "/v1/lawn-segment") == 1
+
+
+async def test_write_dated_in_an_older_year_refetches_that_calendar(hass, mock_ym, load_entry):
+    entry = await load_entry(seed={"calendar:2026": fixture("calendar_2026")}, allow_writes=True)
+    mock_ym.requests.clear()
+    detail = {"date": "2023-05-01", "activities": ["Mow"]}
+    await run_write(entry.runtime_data, "log_activity", detail, AsyncMock())
+    await hass.async_block_till_done()
+    assert _count(requested(mock_ym), "startDate=2023-01-01") == 1
 
 
 async def test_token_persisted_after_login(hass, load_entry):
