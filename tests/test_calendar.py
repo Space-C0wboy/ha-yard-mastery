@@ -115,6 +115,27 @@ async def test_writes_off_refuses_reminder_create(hass, load_entry):
         )
 
 
+@pytest.mark.parametrize(
+    ("extra", "match"),
+    [
+        ({"rrule": "FREQ=WEEKLY"}, "cannot repeat"),
+        ({"description": "back lawn"}, "no description"),
+        ({"dtend": date(2026, 11, 3)}, "single day"),
+    ],
+)
+async def test_reminder_fields_that_would_be_dropped_are_refused(
+    hass, mock_ym, load_entry, extra, match
+):
+    await load_entry(allow_writes=True)
+    entity = hass.data["calendar"].get_entity(ENTITY)
+    event = {"dtstart": date(2026, 10, 30), "dtend": date(2026, 10, 31), "summary": "Mow", **extra}
+    with pytest.raises(HomeAssistantError, match=match):
+        await entity.async_create_event(**event)
+    with pytest.raises(HomeAssistantError, match=match):
+        await entity.async_update_event("reminder-77", event)
+    assert not sent(mock_ym, "POST", "/v1/reminder")
+
+
 async def test_window_event_edit_refused(hass, load_entry):
     await load_entry(allow_writes=True)
     entity = hass.data["calendar"].get_entity(ENTITY)

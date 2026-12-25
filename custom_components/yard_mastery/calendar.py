@@ -159,7 +159,20 @@ class YmCalendar(YmEntity, CalendarEntity):
             return dt_util.as_local(value).date()
         return value if isinstance(value, date) else None
 
+    def _refuse_dropped_fields(self, event: dict[str, Any]) -> None:
+        """A reminder is one day and one line of text; refuse what would be lost silently."""
+        start, end = self._day(event.get("dtstart")), self._day(event.get("dtend"))
+        if event.get("rrule"):
+            raise HomeAssistantError("Yard Mastery reminders cannot repeat")
+        if event.get("description"):
+            raise HomeAssistantError(
+                "Yard Mastery reminders have no description, put the text in the title"
+            )
+        if start and end and end > start + timedelta(days=1):
+            raise HomeAssistantError("Yard Mastery reminders are for a single day")
+
     async def async_create_event(self, **kwargs: Any) -> None:
+        self._refuse_dropped_fields(kwargs)
         day = self._day(kwargs.get("dtstart"))
         if day is None:
             raise HomeAssistantError("A start date is required")
@@ -173,6 +186,7 @@ class YmCalendar(YmEntity, CalendarEntity):
         recurrence_range: str | None = None,
     ) -> None:
         reminder_id = self._reminder_id(uid)
+        self._refuse_dropped_fields(event)
         await reminder_update(
             self.coordinator,
             reminder_id,
