@@ -19,7 +19,8 @@ from custom_components.yard_mastery.api import (
 from custom_components.yard_mastery.const import DOMAIN
 from custom_components.yard_mastery.writes import run_write
 
-from .common import fixture, requested, url
+from .common import fixture, make_entry, requested, url
+from .conftest import mock_reads
 
 FAST = (
     "/v4/home/soil-temp",
@@ -148,6 +149,21 @@ async def test_refused_poll_still_reports_a_retired_version(hass, load_entry, er
         await load_entry(
             overrides={"/v1/system/version/validate": {"isValid": False, "version": "4.00.05"}}
         )
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "app_version_invalid") is not None
+
+
+@pytest.mark.parametrize("token", [False, True])
+async def test_refused_password_logs_in_once_and_reports_the_version(hass, mock_ym, token):
+    mock_ym.post(url("/login"), status=401, repeat=True)
+    mock_ym.get(url("/v4/home/soil-temp"), status=401, repeat=True)
+    mock_reads(
+        mock_ym,
+        overrides={"/v1/system/version/validate": {"isValid": False, "version": "4.00.05"}},
+    )
+    entry = make_entry(hass, token=token)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len([c for c in requested(mock_ym) if c.startswith("POST /login")]) == 1
     assert ir.async_get(hass).async_get_issue(DOMAIN, "app_version_invalid") is not None
 
 

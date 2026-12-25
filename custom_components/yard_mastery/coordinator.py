@@ -201,7 +201,7 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
     async def _check_version(self) -> None:
         """A retired app version can refuse every call, so a refused poll asks before it gives up."""
         with suppress(YmError):
-            self._apply_version(await self.client.version_validate())
+            self._apply_version(await self.client.version_validate_no_login())
 
     async def _poll(self) -> YmData:
         now = dt_util.utcnow()

@@ -236,6 +236,11 @@ class YardMasteryClient:
     async def version_validate(self) -> Any:
         return await self.get("/v1/system/version/validate")
 
+    async def version_validate_no_login(self) -> Any:
+        """The same check with the current token only: after a refused poll it must never log in."""
+        status, body = await self._send("GET", "/v1/system/version/validate")
+        return body if status < 400 else None
+
     async def yard(self) -> Any:
         return await self.get("/v2/yard")
 
