@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -15,7 +16,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import YardMasteryClient, YmApiError, YmAuthError, YmConnectionError
+from .api import YardMasteryClient, YmApiError, YmAuthError, YmConnectionError, YmError
 from .const import (
     CONF_APP_VERSION,
     CONF_SCAN_INTERVAL,
@@ -182,9 +183,18 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         try:
             return await self._poll()
         except YmAuthError as err:
+            await self._check_version()
             raise ConfigEntryAuthFailed(str(err)) from err
-        except (YmConnectionError, YmApiError) as err:
+        except YmApiError as err:
+            await self._check_version()
             raise UpdateFailed(str(err)) from err
+        except YmConnectionError as err:
+            raise UpdateFailed(str(err)) from err
+
+    async def _check_version(self) -> None:
+        """A retired app version can refuse every call, so a refused poll asks before it gives up."""
+        with suppress(YmError):
+            self._apply_version(await self.client.version_validate())
 
     async def _poll(self) -> YmData:
         now = dt_util.utcnow()

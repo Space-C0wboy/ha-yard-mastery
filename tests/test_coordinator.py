@@ -5,10 +5,16 @@ import re
 from datetime import date, timedelta
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
-from custom_components.yard_mastery.api import YardMasteryClient, YmAuthError, YmConnectionError
+from custom_components.yard_mastery.api import (
+    YardMasteryClient,
+    YmApiError,
+    YmAuthError,
+    YmConnectionError,
+)
 from custom_components.yard_mastery.const import DOMAIN
 from custom_components.yard_mastery.writes import run_write
 
@@ -133,6 +139,15 @@ async def test_version_valid_clears_issue(hass, load_entry):
     )
     await load_entry()
     assert ir.async_get(hass).async_get_issue(DOMAIN, "app_version_invalid") is None
+
+
+@pytest.mark.parametrize("error", [YmApiError(400), YmAuthError("nope")])
+async def test_refused_poll_still_reports_a_retired_version(hass, load_entry, error):
+    with patch.object(YardMasteryClient, "soil_temp", side_effect=error):
+        await load_entry(
+            overrides={"/v1/system/version/validate": {"isValid": False, "version": "4.00.05"}}
+        )
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "app_version_invalid") is not None
 
 
 async def test_auth_error_starts_reauth(hass, load_entry):
