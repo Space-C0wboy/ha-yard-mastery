@@ -448,6 +448,7 @@ async def _undo_items(coordinator: YmCoordinator, items: list[WindowItem]) -> di
         async def unlink(day: date = day, entry: dict = entry, empty: bool = empty) -> None:
             if empty:
                 await coordinator.client.delete_journal_entry(entry["id"])
+                coordinator.deleted_ids.add(entry["id"])
                 coordinator.store.drop(f"journal:{day.isoformat()}")
             else:
                 await coordinator.client.save_journal_entry(build_journal_entry(entry, day))
@@ -634,6 +635,7 @@ async def _delete_journal_entry(coordinator: YmCoordinator, call: ServiceCall) -
                 raise ServiceValidationError(f"There is no Yard Mastery journal entry on {day}")
             detail["entry_id"] = target
         result = await coordinator.client.delete_journal_entry(target)
+        coordinator.deleted_ids.add(target)
         gone = day or next(
             (d for d, e in coordinator.data.snapshot.journal.items() if e.id == target), None
         )

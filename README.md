@@ -78,7 +78,7 @@ One device, **Yard Mastery**, with the program type as its model.
 **Diagnostic entities:** one sensor per measured soil-test value (pH, N, P, K and organic matter are enabled; the rest are disabled by default); each carries `optimal` and `status` (`low` / `optimal` / `high`), one per lawn area (square feet), Dug AI turns, last sync, and **app version valid**.
 
 > [!NOTE]
-> **Nitrogen** only counts granular products (rates by weight). Liquid products are rated by volume and the app gives no density, so they are listed under the `not_counted` attribute instead of guessed.
+> **Nitrogen** is worked out over the lawn size each entry was logged with. It only counts granular products (rates by weight). Liquid products are rated by volume and the app gives no density, so they are listed under the `not_counted` attribute instead of guessed.
 
 > [!TIP]
 > Big or private data — lawn polygons, the whole calendar, image carousels, the full lab report — is kept in Home Assistant's storage, not in entity attributes, so your database stays small. Download diagnostics to see it.

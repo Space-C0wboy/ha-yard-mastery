@@ -14,7 +14,8 @@ from .models import JournalEntry, Reminder, SoilTest, Window
 
 STORAGE_VERSION = 1
 SAVE_DELAY = 10
-_VOLATILE_JOURNAL_KEYS = ("bundleDetails",)
+# lawnSqFt: only the stored day entry has it, so its arrival is not a change.
+_VOLATILE_JOURNAL_KEYS = ("bundleDetails", "lawnSqFt")
 
 
 @dataclass

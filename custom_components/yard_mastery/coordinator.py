@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -119,6 +119,7 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         self.journal_lock = asyncio.Lock()
         self.force_slow = False
         self.written_years: set[int] = set()  # calendars the next slow tier must refetch
+        self.deleted_ids: set[int] = set()  # a stale calendar can still list these
         self._last_slow: datetime | None = None
         self._last_reference: datetime | None = None
         self._snapshot: YmSnapshot | None = None
@@ -192,13 +193,16 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         if self._snapshot is None and any(key.startswith("calendar:") for key in self.store.latest):
             # After a restart the first diff is against what was stored, so offline changes are logged.
             self._snapshot = self._assemble()
-        if not self.store.latest.get(KEY_IMPORTED):
+        imported = self.store.latest.get(KEY_IMPORTED)
+        if not imported:
             if self.store.latest.get(KEY_WALKED):
                 await self._import_missing()
             else:
                 await self.import_history()
 
         await self._fast_tier(year)
+        if imported:
+            await self._fetch_lawn_sizes()
         for key, (when, call, args, _, final) in sorted(
             self._failed.items(), key=lambda kv: kv[1][0]
         ):
@@ -328,6 +332,20 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         if done:
             self.store.set_latest(KEY_IMPORTED, True)
 
+    async def _fetch_lawn_sizes(self) -> None:
+        """Calendar entries carry no lawnSqFt: fetch the day entry of any logged since the import."""
+        ids: dict[date, int] = {}
+        for _, found_journal, _ in self._calendars():
+            for day, entry in found_journal.items():
+                if entry.id in (None, *self.deleted_ids):
+                    continue
+                if entry.raw.get("lawnSqFt") is None:
+                    ids[day] = entry.id
+        for day in sorted(ids, reverse=True):
+            key = f"journal:{day.isoformat()}"
+            if _dict(self.store.latest.get(key)).get("id") != ids[day]:
+                await self._extra_fetch(key, self.client.journal_entry, day)
+
     async def request_refresh_full(self) -> None:
         """Refresh everything, slow tier included (used after writes)."""
         self.force_slow = True
@@ -401,8 +419,14 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
                 except _PARSE_ERRORS:
                     _LOGGER.debug("Skipping unparseable %s", key)
                     continue
-                if entry.id is not None:
-                    journal.setdefault(entry.day, entry)
+                if entry.id is None:
+                    continue
+                listed_entry = journal.setdefault(entry.day, entry)
+                size = entry.raw.get("lawnSqFt")
+                # The amount per 1000 sq ft needs the lawn size when it was logged, not today's.
+                if size is not None and listed_entry.id == entry.id:
+                    listed_raw = {"lawnSqFt": size, **listed_entry.raw}
+                    journal[entry.day] = replace(listed_entry, raw=listed_raw)
 
         soil_tests = {}
         dashboard = _dict(latest.get("soil_dashboard"))

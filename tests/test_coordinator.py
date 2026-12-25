@@ -431,6 +431,19 @@ async def test_window_removed_from_the_program_leaves_ha(load_entry, freezer):
     assert 1019 in windows and "bundle:1019" in coordinator.store.latest
 
 
+async def test_entry_keeps_the_lawn_size_it_was_logged_with(load_entry):
+    # 2026-10-08 is stored from the import; 2026-10-19 was logged afterwards and is fetched now.
+    stored = {**_journal_entry("2026-10-08"), "lawnSqFt": 3672}
+    entry = await load_entry(
+        seed={"calendar:2026": fixture("calendar_2026"), "journal:2026-10-08": stored},
+        overrides={"/v3/journal/entry": {**_journal_entry("2026-10-19"), "lawnSqFt": 3000}},
+    )
+    journal = entry.runtime_data.data.snapshot.journal
+    assert journal[date(2026, 10, 8)].raw["lawnSqFt"] == 3672
+    assert journal[date(2026, 10, 19)].raw["lawnSqFt"] == 3000
+    assert not [c for c in entry.runtime_data.store.history if c["kind"] == "journal_changed"]
+
+
 async def test_current_window_missing_from_the_calendar_is_kept(load_entry):
     entry = await load_entry(calendars={2026: _calendar_without_window(1002)})
     assert entry.runtime_data.data.current_window.id == 1002
