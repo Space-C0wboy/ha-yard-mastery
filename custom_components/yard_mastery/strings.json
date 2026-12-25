@@ -6,7 +6,11 @@
         "description": "Use the email and password of your Yard Mastery account. This is an unofficial integration.",
         "data": {
           "email": "Email",
-          "password": "Password"
+          "password": "Password",
+          "app_version": "App version to report"
+        },
+        "data_description": {
+          "app_version": "Leave empty unless Yard Mastery has retired the built-in version."
         }
       },
       "reauth_confirm": {

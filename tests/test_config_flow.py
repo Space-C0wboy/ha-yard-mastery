@@ -84,6 +84,31 @@ async def test_reauth_updates_password(hass, mock_ym, no_setup):
     assert entry.data["token"] == "tok-fixture"
 
 
+def _sent_versions(mock):
+    return {
+        call.kwargs["headers"]["appVersion"] for calls in mock.requests.values() for call in calls
+    }
+
+
+async def test_user_flow_sends_and_keeps_app_version(hass, mock_ym, no_setup):
+    _mock_account(mock_ym)
+    result = await hass.config_entries.flow.async_configure(
+        (await _start(hass))["flow_id"],
+        {"email": "lawn@example.com", "password": "pw", "app_version": "9.9.9"},
+    )
+    assert result["options"] == {"app_version": "9.9.9"}
+    assert _sent_versions(mock_ym) == {"9.9.9"}
+
+
+async def test_reauth_sends_app_version_option(hass, mock_ym, no_setup):
+    entry = make_entry(hass)
+    hass.config_entries.async_update_entry(entry, options={"app_version": "9.9.9"})
+    _mock_account(mock_ym)
+    result = await entry.start_reauth_flow(hass)
+    await hass.config_entries.flow.async_configure(result["flow_id"], {"password": "pw"})
+    assert _sent_versions(mock_ym) == {"9.9.9"}
+
+
 async def test_reauth_wrong_account_aborts(hass, mock_ym, no_setup):
     entry = make_entry(hass)
     mock_ym.post(url("/login"), payload=fixture("login"))

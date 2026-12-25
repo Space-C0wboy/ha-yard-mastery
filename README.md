@@ -107,7 +107,7 @@ One device, **Yard Mastery**, with the program type as its model.
 
 1. Go to **Settings → Devices & services → Add integration**
 2. Search for **Yard Mastery**
-3. Sign in with your Yard Mastery email and password
+3. Sign in with your Yard Mastery email and password. Leave **App version to report** empty unless Yard Mastery has retired the built-in version
 
 > [!IMPORTANT]
 > The first setup imports your history — every past year of your calendar, each journal entry and the details of every window. On an account with years of data this can take a while. Later polls are small.
