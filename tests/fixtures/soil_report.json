@@ -18,13 +18,13 @@
       "field_id": 0,
       "field_name": "default"
     },
-    "field_date": "2026-10-06T17:55:57.88",
+    "field_date": "2026-10-06T12:00:00",
     "grower": {
       "grower_id": 0,
       "grower_name": "Test User"
     },
     "growth": null,
-    "lab_date": "2026-10-06T11:23:27.973",
+    "lab_date": "2026-10-06T12:00:00",
     "results": {
       "barcode_prefix": "YM",
       "ppm": {
