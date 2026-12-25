@@ -42,6 +42,10 @@ class YmAuthError(YmError):
     """Bad credentials, or the relogin cap was hit."""
 
 
+class YmTokenError(YmError):
+    """A token was rejected, but not often enough to ask for the password again."""
+
+
 class YmConnectionError(YmError):
     """Network failure, timeout or 5xx."""
 
@@ -191,19 +195,22 @@ class YardMasteryClient:
                             self._last_login is not None
                             and self._now() - self._last_login < RELOGIN_COOLDOWN
                         ):
-                            raise YmAuthError(
+                            raise YmTokenError(
                                 "Yard Mastery rejected the token shortly after a login"
                             )
                         _LOGGER.debug(
                             "Token rejected on %s; logging in again", mask(f"{method} {path}")
                         )
                         await self.login()
+                        logged_in_here = True
                     status, body = await self._send(
                         method, path, params=params, json_body=json_body, data=data
                     )
             if status in _AUTH_STATUSES:
-                self._failed_relogins += 1
-                raise YmAuthError("Yard Mastery rejected a fresh token")
+                # Counts logins, not requests: one that only waited for another's login adds nothing.
+                self._failed_relogins += logged_in_here
+                error = YmAuthError if self._failed_relogins >= MAX_RELOGINS else YmTokenError
+                raise error("Yard Mastery rejected a fresh token")
         if status >= 400:
             raise YmApiError(status, mask(f"on {method} {path}"))
         self._failed_relogins = 0

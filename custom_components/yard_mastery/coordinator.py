@@ -16,7 +16,14 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import YardMasteryClient, YmApiError, YmAuthError, YmConnectionError, YmError
+from .api import (
+    YardMasteryClient,
+    YmApiError,
+    YmAuthError,
+    YmConnectionError,
+    YmError,
+    YmTokenError,
+)
 from .const import (
     CONF_APP_VERSION,
     CONF_SCAN_INTERVAL,
@@ -145,11 +152,11 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
             return None
         try:
             raw = await self._fetch(key, call, *args)
-        except (YmApiError, YmAuthError, YmConnectionError) as err:
+        except (YmApiError, YmAuthError, YmTokenError, YmConnectionError) as err:
             _LOGGER.debug("Could not refresh %s: %s", _log_key(key), err)
             # Auth on optional data is final for the key, not reauth: only the fast tier and writes reauth,
             # and the client already caps its re-logins.
-            final = isinstance(err, YmAuthError) or (
+            final = isinstance(err, (YmAuthError, YmTokenError)) or (
                 isinstance(err, YmApiError) and 400 <= err.status < 500
             )
             self._failed[key] = (now, call, args, str(err), final)
@@ -185,7 +192,7 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         except YmAuthError as err:
             await self._check_version()
             raise ConfigEntryAuthFailed(str(err)) from err
-        except YmApiError as err:
+        except (YmApiError, YmTokenError) as err:
             await self._check_version()
             raise UpdateFailed(str(err)) from err
         except YmConnectionError as err:

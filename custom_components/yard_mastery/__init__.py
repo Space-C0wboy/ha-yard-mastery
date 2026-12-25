@@ -34,14 +34,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: YmConfigEntry) -> bool:
-    client = YardMasteryClient(
-        async_get_clientsession(hass),
-        entry.data[CONF_EMAIL],
-        entry.data[CONF_PASSWORD],
-        token=entry.data.get(CONF_TOKEN),
-        token_created=dt_util.parse_datetime(entry.data.get(CONF_TOKEN_CREATED) or ""),
-        app_version=entry.options.get(CONF_APP_VERSION, DEFAULT_APP_VERSION),
-    )
+    # A setup retry reuses the client, so the re-login cooldown and cap carry over.
+    pending = hass.data.setdefault(DOMAIN, {})
+    password = entry.data[CONF_PASSWORD]
+    app_version = entry.options.get(CONF_APP_VERSION, DEFAULT_APP_VERSION)
+    settings, client = pending.get(entry.entry_id, (None, None))
+    if settings != (password, app_version):
+        client = YardMasteryClient(
+            async_get_clientsession(hass),
+            entry.data[CONF_EMAIL],
+            password,
+            token=entry.data.get(CONF_TOKEN),
+            token_created=dt_util.parse_datetime(entry.data.get(CONF_TOKEN_CREATED) or ""),
+            app_version=app_version,
+        )
+        pending[entry.entry_id] = ((password, app_version), client)
 
     def _persist_token(token: str, created: datetime) -> None:
         # Data-only update: the update listener below reloads on option changes only.
@@ -55,6 +62,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: YmConfigEntry) -> bool:
     await store.load()
     coordinator = YmCoordinator(hass, entry, client, store)
     await coordinator.async_config_entry_first_refresh()
+    del pending[entry.entry_id]
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

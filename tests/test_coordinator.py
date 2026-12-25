@@ -14,6 +14,7 @@ from custom_components.yard_mastery.api import (
     YmApiError,
     YmAuthError,
     YmConnectionError,
+    YmTokenError,
 )
 from custom_components.yard_mastery.const import DOMAIN
 from custom_components.yard_mastery.writes import run_write
@@ -141,7 +142,7 @@ async def test_version_valid_clears_issue(hass, load_entry):
     assert ir.async_get(hass).async_get_issue(DOMAIN, "app_version_invalid") is None
 
 
-@pytest.mark.parametrize("error", [YmApiError(400), YmAuthError("nope")])
+@pytest.mark.parametrize("error", [YmApiError(400), YmAuthError("nope"), YmTokenError("no")])
 async def test_refused_poll_still_reports_a_retired_version(hass, load_entry, error):
     with patch.object(YardMasteryClient, "soil_temp", side_effect=error):
         await load_entry(
@@ -163,6 +164,16 @@ async def test_connection_error_is_retried(load_entry):
     with patch.object(YardMasteryClient, "soil_temp", side_effect=YmConnectionError("down")):
         entry = await load_entry()
     assert entry.state.name == "SETUP_RETRY"
+
+
+async def test_rejected_token_retries_setup_without_reauth_or_relogin(hass, mock_ym, load_entry):
+    mock_ym.get(url("/v4/home/soil-temp"), status=401, repeat=True)
+    entry = await load_entry()
+    await hass.config_entries.async_reload(entry.entry_id)  # stands in for HA's setup retry
+    await hass.async_block_till_done()
+    assert entry.state.name == "SETUP_RETRY"
+    assert not hass.config_entries.flow.async_progress()
+    assert _count(requested(mock_ym), "/login") == 1
 
 
 async def test_slow_tier_failure_keeps_poll_alive_and_retries(mock_ym, load_entry, freezer):

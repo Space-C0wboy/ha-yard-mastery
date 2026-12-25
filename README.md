@@ -286,7 +286,7 @@ When Yard Mastery replaces a treatment window (for example after a new soil test
 
 | Problem | What to do |
 |---------|------------|
-| Reauth prompt | Your password changed, or sign-in failed repeatedly. Enter the current password. Home Assistant never retries in a loop (at most one re-login per 15 minutes). |
+| Reauth prompt | Your password changed, or sign-in failed repeatedly (three re-logins in a row; one rejected request only fails that poll or action). Enter the current password. Home Assistant never retries in a loop (at most one re-login per 15 minutes). |
 | Data looks stale | Call `yard_mastery.refresh`, or check the **last sync** sensor and its `last_error` attribute. |
 | Actions fail with "turned off" | Turn on **Allow changes to Yard Mastery** in the options. |
 | Repair issue about the app version | See [If Yard Mastery retires the app version](#if-yard-mastery-retires-the-app-version). |
