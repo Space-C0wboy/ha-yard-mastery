@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -15,7 +16,14 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import YardMasteryClient, YmApiError, YmAuthError, YmConnectionError
+from .api import (
+    YardMasteryClient,
+    YmApiError,
+    YmAuthError,
+    YmConnectionError,
+    YmError,
+    YmTokenError,
+)
 from .const import (
     CONF_APP_VERSION,
     CONF_SCAN_INTERVAL,
@@ -118,6 +126,8 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         # A save posts the whole day's entry back, so journal writes run one at a time.
         self.journal_lock = asyncio.Lock()
         self.force_slow = False
+        self.written_years: set[int] = set()  # calendars the next slow tier must refetch
+        self.deleted_ids: set[int] = set()  # a stale calendar can still list these
         self._last_slow: datetime | None = None
         self._last_reference: datetime | None = None
         self._snapshot: YmSnapshot | None = None
@@ -142,11 +152,11 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
             return None
         try:
             raw = await self._fetch(key, call, *args)
-        except (YmApiError, YmAuthError, YmConnectionError) as err:
+        except (YmApiError, YmAuthError, YmTokenError, YmConnectionError) as err:
             _LOGGER.debug("Could not refresh %s: %s", _log_key(key), err)
             # Auth on optional data is final for the key, not reauth: only the fast tier and writes reauth,
             # and the client already caps its re-logins.
-            final = isinstance(err, YmAuthError) or (
+            final = isinstance(err, (YmAuthError, YmTokenError)) or (
                 isinstance(err, YmApiError) and 400 <= err.status < 500
             )
             self._failed[key] = (now, call, args, str(err), final)
@@ -180,9 +190,18 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         try:
             return await self._poll()
         except YmAuthError as err:
+            await self._check_version()
             raise ConfigEntryAuthFailed(str(err)) from err
-        except (YmConnectionError, YmApiError) as err:
+        except (YmApiError, YmTokenError) as err:
+            await self._check_version()
             raise UpdateFailed(str(err)) from err
+        except YmConnectionError as err:
+            raise UpdateFailed(str(err)) from err
+
+    async def _check_version(self) -> None:
+        """A retired app version can refuse every call, so a refused poll asks before it gives up."""
+        with suppress(YmError):
+            self._apply_version(await self.client.version_validate_no_login())
 
     async def _poll(self) -> YmData:
         now = dt_util.utcnow()
@@ -191,13 +210,16 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         if self._snapshot is None and any(key.startswith("calendar:") for key in self.store.latest):
             # After a restart the first diff is against what was stored, so offline changes are logged.
             self._snapshot = self._assemble()
-        if not self.store.latest.get(KEY_IMPORTED):
+        imported = self.store.latest.get(KEY_IMPORTED)
+        if not imported:
             if self.store.latest.get(KEY_WALKED):
                 await self._import_missing()
             else:
                 await self.import_history()
 
         await self._fast_tier(year)
+        if imported:
+            await self._fetch_lawn_sizes()
         for key, (when, call, args, _, final) in sorted(
             self._failed.items(), key=lambda kv: kv[1][0]
         ):
@@ -242,7 +264,9 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
                 )
                 await self._fetch_optional(f"stilp:{barcode}", self.client.stilp_products, barcode)
         await self._fetch_optional("lawn_program_status", self.client.lawn_program_status)
-        await self._fetch_optional(f"calendar:{year + 1}", self.client.calendar_year, year + 1)
+        written, self.written_years = self.written_years, set()
+        for other in sorted({year - 1, year + 1, *written} - {year}):
+            await self._fetch_optional(f"calendar:{other}", self.client.calendar_year, other)
         for window in self._windows().values():
             if not window.has_details and f"bundle:{window.id}" not in self.store.latest:
                 await self._fetch_optional(
@@ -325,6 +349,20 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
         if done:
             self.store.set_latest(KEY_IMPORTED, True)
 
+    async def _fetch_lawn_sizes(self) -> None:
+        """Calendar entries carry no lawnSqFt: fetch the day entry of any logged since the import."""
+        ids: dict[date, int] = {}
+        for _, found_journal, _ in self._calendars():
+            for day, entry in found_journal.items():
+                if entry.id in (None, *self.deleted_ids):
+                    continue
+                if entry.raw.get("lawnSqFt") is None:
+                    ids[day] = entry.id
+        for day in sorted(ids, reverse=True):
+            key = f"journal:{day.isoformat()}"
+            if _dict(self.store.latest.get(key)).get("id") != ids[day]:
+                await self._extra_fetch(key, self.client.journal_entry, day)
+
     async def request_refresh_full(self) -> None:
         """Refresh everything, slow tier included (used after writes)."""
         self.force_slow = True
@@ -334,7 +372,9 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
 
     def _calendars(self, parsed_years: set[int] | None = None):
         """Parsed stored calendars; the years that parsed are added to `parsed_years`."""
-        for key in sorted(self.store.latest):
+        # This year's goes last: it is polled most often, and a window can also be in another year's.
+        current = f"calendar:{dt_util.now().year}"
+        for key in sorted(self.store.latest, key=lambda k: (k == current, k)):
             if key.startswith("calendar:"):
                 try:
                     parsed = parse_calendar(self.store.latest[key])
@@ -396,8 +436,14 @@ class YmCoordinator(DataUpdateCoordinator[YmData]):
                 except _PARSE_ERRORS:
                     _LOGGER.debug("Skipping unparseable %s", key)
                     continue
-                if entry.id is not None:
-                    journal.setdefault(entry.day, entry)
+                if entry.id is None:
+                    continue
+                listed_entry = journal.setdefault(entry.day, entry)
+                size = entry.raw.get("lawnSqFt")
+                # The amount per 1000 sq ft needs the lawn size when it was logged, not today's.
+                if size is not None and listed_entry.id == entry.id:
+                    listed_raw = {"lawnSqFt": size, **listed_entry.raw}
+                    journal[entry.day] = replace(listed_entry, raw=listed_raw)
 
         soil_tests = {}
         dashboard = _dict(latest.get("soil_dashboard"))

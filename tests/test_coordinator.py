@@ -3,15 +3,25 @@
 import copy
 import re
 from datetime import date, timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
+import pytest
+from aioresponses import CallbackResult
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
-from custom_components.yard_mastery.api import YardMasteryClient, YmAuthError, YmConnectionError
+from custom_components.yard_mastery.api import (
+    YardMasteryClient,
+    YmApiError,
+    YmAuthError,
+    YmConnectionError,
+    YmTokenError,
+)
 from custom_components.yard_mastery.const import DOMAIN
+from custom_components.yard_mastery.writes import run_write
 
-from .common import fixture, requested, url
+from .common import fixture, make_entry, requested, url
+from .conftest import mock_reads
 
 FAST = (
     "/v4/home/soil-temp",
@@ -28,6 +38,7 @@ SLOW = (
     "barcode=YM00001",
     "/v1/soil-test/stilp/products/YM00001",
     "/v1/lawn-program/status",
+    "startDate=2025-01-01",
     "startDate=2027-01-01",
 )
 REFERENCE = (
@@ -133,6 +144,30 @@ async def test_version_valid_clears_issue(hass, load_entry):
     assert ir.async_get(hass).async_get_issue(DOMAIN, "app_version_invalid") is None
 
 
+@pytest.mark.parametrize("error", [YmApiError(400), YmAuthError("nope"), YmTokenError("no")])
+async def test_refused_poll_still_reports_a_retired_version(hass, load_entry, error):
+    with patch.object(YardMasteryClient, "soil_temp", side_effect=error):
+        await load_entry(
+            overrides={"/v1/system/version/validate": {"isValid": False, "version": "4.00.05"}}
+        )
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "app_version_invalid") is not None
+
+
+@pytest.mark.parametrize("token", [False, True])
+async def test_refused_password_logs_in_once_and_reports_the_version(hass, mock_ym, token):
+    mock_ym.post(url("/login"), status=401, repeat=True)
+    mock_ym.get(url("/v4/home/soil-temp"), status=401, repeat=True)
+    mock_reads(
+        mock_ym,
+        overrides={"/v1/system/version/validate": {"isValid": False, "version": "4.00.05"}},
+    )
+    entry = make_entry(hass, token=token)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len([c for c in requested(mock_ym) if c.startswith("POST /login")]) == 1
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "app_version_invalid") is not None
+
+
 async def test_auth_error_starts_reauth(hass, load_entry):
     with patch.object(YardMasteryClient, "soil_temp", side_effect=YmAuthError("nope")):
         entry = await load_entry()
@@ -146,6 +181,54 @@ async def test_connection_error_is_retried(load_entry):
     with patch.object(YardMasteryClient, "soil_temp", side_effect=YmConnectionError("down")):
         entry = await load_entry()
     assert entry.state.name == "SETUP_RETRY"
+
+
+async def test_rejected_token_retries_setup_without_reauth_or_relogin(hass, mock_ym, load_entry):
+    mock_ym.get(url("/v4/home/soil-temp"), status=401, repeat=True)
+    entry = await load_entry()
+    await hass.config_entries.async_reload(entry.entry_id)  # stands in for HA's setup retry
+    await hass.async_block_till_done()
+    assert entry.state.name == "SETUP_RETRY"
+    assert not hass.config_entries.flow.async_progress()
+    assert _count(requested(mock_ym), "/login") == 1
+
+
+async def test_third_refused_poll_starts_reauth_although_version_check_works(
+    hass, mock_ym, load_entry, freezer
+):
+    entry = await load_entry()
+    mock_ym.clear()
+    mock_ym.get(url("/v4/home/soil-temp"), status=401, repeat=True)
+    mock_reads(mock_ym)
+    mock_ym.post(url("/login"), payload=fixture("login"), repeat=True)
+    mock_ym.requests.clear()
+    for poll in range(1, 5):
+        freezer.tick(timedelta(minutes=31))
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert bool(hass.config_entries.flow.async_progress()) is (poll >= 3)
+    assert _count(requested(mock_ym), "/login") == 3
+
+
+async def test_new_token_after_capped_setup_loads_with_same_password(
+    hass, mock_ym, load_entry, freezer
+):
+    def only_the_new_token(url_, **kwargs):
+        ok = kwargs["headers"].get("Authorization") == "from-reauth"
+        return CallbackResult(status=200 if ok else 401, payload=fixture("soil_temp"))
+
+    mock_ym.get(url("/v4/home/soil-temp"), callback=only_the_new_token, repeat=True)
+    # Already imported, so soil temperature is the first call of each setup.
+    entry = await load_entry(seed={"calendar:2026": fixture("calendar_2026")})
+    for _ in range(2):
+        freezer.tick(timedelta(minutes=31))
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state.name == "SETUP_ERROR"
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "token": "from-reauth"})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state.name == "LOADED"
 
 
 async def test_slow_tier_failure_keeps_poll_alive_and_retries(mock_ym, load_entry, freezer):
@@ -168,6 +251,15 @@ async def test_request_refresh_full_runs_slow_tier(hass, mock_ym, load_entry):
     await entry.runtime_data.request_refresh_full()
     await hass.async_block_till_done()
     assert _count(requested(mock_ym), "/v1/lawn-segment") == 1
+
+
+async def test_write_dated_in_an_older_year_refetches_that_calendar(hass, mock_ym, load_entry):
+    entry = await load_entry(seed={"calendar:2026": fixture("calendar_2026")}, allow_writes=True)
+    mock_ym.requests.clear()
+    detail = {"date": "2023-05-01", "activities": ["Mow"]}
+    await run_write(entry.runtime_data, "log_activity", detail, AsyncMock())
+    await hass.async_block_till_done()
+    assert _count(requested(mock_ym), "startDate=2023-01-01") == 1
 
 
 async def test_token_persisted_after_login(hass, load_entry):
@@ -220,6 +312,18 @@ async def test_fresh_calendar_status_beats_stale_cached_details(load_entry):
     item = next(i for i in entry.runtime_data.data.snapshot.windows[1015].items if i.id == 1012)
     assert (item.status, item.completed, item.rate) == ("COMPLETED", True, 3.0)
     assert [c["new"] for c in _item_changes(entry)] == ["COMPLETED"]
+
+
+async def test_this_years_status_beats_next_years_copy_of_a_window(load_entry):
+    next_year = _calendar_with_status(1015, 1012, "CREATED")
+    days = [d for y in next_year["years"] for d in y["days"]]
+    shared = next(d["bundle"] for d in days if (d.get("bundle") or {}).get("id") == 1015)
+    next_year["years"] = [{"year": 2027, "days": [{"date": "2027-01-02", "bundle": shared}]}]
+    entry = await load_entry(
+        calendars={2026: _calendar_with_status(1015, 1012, "COMPLETED"), 2027: next_year}
+    )
+    item = next(i for i in entry.runtime_data.data.snapshot.windows[1015].items if i.id == 1012)
+    assert item.status == "COMPLETED"
 
 
 async def test_partial_import_resumes_and_completes(hass, mock_ym, load_entry, freezer):
@@ -406,6 +510,19 @@ async def test_window_removed_from_the_program_leaves_ha(load_entry, freezer):
     assert "bundle:1015" not in coordinator.store.latest
     assert 9 in windows
     assert 1019 in windows and "bundle:1019" in coordinator.store.latest
+
+
+async def test_entry_keeps_the_lawn_size_it_was_logged_with(load_entry):
+    # 2026-10-08 is stored from the import; 2026-10-19 was logged afterwards and is fetched now.
+    stored = {**_journal_entry("2026-10-08"), "lawnSqFt": 3672}
+    entry = await load_entry(
+        seed={"calendar:2026": fixture("calendar_2026"), "journal:2026-10-08": stored},
+        overrides={"/v3/journal/entry": {**_journal_entry("2026-10-19"), "lawnSqFt": 3000}},
+    )
+    journal = entry.runtime_data.data.snapshot.journal
+    assert journal[date(2026, 10, 8)].raw["lawnSqFt"] == 3672
+    assert journal[date(2026, 10, 19)].raw["lawnSqFt"] == 3000
+    assert not [c for c in entry.runtime_data.store.history if c["kind"] == "journal_changed"]
 
 
 async def test_current_window_missing_from_the_calendar_is_kept(load_entry):

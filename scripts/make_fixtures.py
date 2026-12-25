@@ -70,6 +70,8 @@ FAKE = {
     "sample_set_id": 0,
     "sample_set_system_id": 0,
     "buyAllPurchaseDate": "2026-10-06T12:00:00",
+    "field_date": "2026-10-06T12:00:00",
+    "lab_date": "2026-10-06T12:00:00",
 }
 # The account's own records (lawn, address, soil test, bundle, item, journal entry) have long ids, and the
 # vendor can put them anywhere: under any key, in a key, in a link. So every run of 5+ digits counts as an id

@@ -14,7 +14,13 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_ALLOW_WRITES
 from .coordinator import YmConfigEntry, YmCoordinator
 from .entity import YmEntity
-from .models import JournalEntry, Window, lawn_square_feet, whole_lawn_amount
+from .models import (
+    JournalEntry,
+    Window,
+    lawn_square_feet,
+    plain_text,
+    whole_lawn_amount,
+)
 from .writes import reminder_create, reminder_dismiss, reminder_update
 
 PARALLEL_UPDATES = 0
@@ -71,8 +77,8 @@ def _journal_event(entry: JournalEntry, units: dict[int, str]) -> CalendarEvent:
         lines.append("Areas: " + ", ".join(entry.segments))
     if entry.soil_temp is not None:
         lines.append(f"Soil temperature: {_number(entry.soil_temp)}°{entry.temp_unit or ''}")
-    if entry.body:
-        lines.append(entry.body)
+    if entry.body and (note := plain_text(entry.body)):
+        lines.append(note)
     if entry.photo_count:
         lines.append(f"Photos: {entry.photo_count}")
     return CalendarEvent(
@@ -159,7 +165,31 @@ class YmCalendar(YmEntity, CalendarEntity):
             return dt_util.as_local(value).date()
         return value if isinstance(value, date) else None
 
+    def _refuse_dropped_fields(self, event: dict[str, Any]) -> None:
+        """A reminder is one day and one line of text; refuse what would be lost silently."""
+        start, end = self._day(event.get("dtstart")), self._day(event.get("dtend"))
+        if event.get("rrule"):
+            raise HomeAssistantError("Yard Mastery reminders cannot repeat")
+        if event.get("description"):
+            raise HomeAssistantError(
+                "Yard Mastery reminders have no description, put the text in the title"
+            )
+        if event.get("location"):
+            raise HomeAssistantError("Yard Mastery reminders have no location")
+        if not (start and end):
+            return
+        next_day = start + timedelta(days=1)
+        ends = event["dtend"]
+        # A timed event may end at midnight, not later: comparing dates alone allows a second day.
+        if (
+            dt_util.as_local(ends) > dt_util.start_of_local_day(next_day)
+            if isinstance(ends, datetime)
+            else end > next_day
+        ):
+            raise HomeAssistantError("Yard Mastery reminders are for a single day")
+
     async def async_create_event(self, **kwargs: Any) -> None:
+        self._refuse_dropped_fields(kwargs)
         day = self._day(kwargs.get("dtstart"))
         if day is None:
             raise HomeAssistantError("A start date is required")
@@ -173,6 +203,7 @@ class YmCalendar(YmEntity, CalendarEntity):
         recurrence_range: str | None = None,
     ) -> None:
         reminder_id = self._reminder_id(uid)
+        self._refuse_dropped_fields(event)
         await reminder_update(
             self.coordinator,
             reminder_id,
